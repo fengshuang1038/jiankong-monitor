@@ -1,0 +1,76 @@
+# 简控监控平台 —— 产物容器化部署（Docker Compose）
+#
+# 用途：把打包好的产物跑成容器（与裸机 systemd 二选一）。
+#   tar -xzf jiankong-monitor-*.tar.gz && cd jiankong-monitor
+#   docker compose -f deploy/docker-compose.standalone.yml up -d
+#
+# 与生产现有的 deploy/docker-compose.yml 的区别：
+#   那份把平台与 Zabbix Server/DB/Agent 编排在一起（一体化部署）；
+#   这份只跑平台本身，适合「Zabbix 已在别处、只部署简控」的场景。
+#
+name: jiankong-monitor
+
+services:
+  monitor:
+    image: node:20-alpine
+    container_name: jiankong-monitor
+    restart: unless-stopped
+    working_dir: /app
+    # ⚠️ **必须显式写 command**：`node:20-alpine` 基础镜像的默认 CMD 是 `node`
+    # （不是 `node server.js`）—— 我们的 Dockerfile 的 CMD 不会应用到基础镜像。
+    # 不写这一行，容器会以 `node` 启动 → 打印 Node 的 REPL 提示后立即退出（退出码 0），
+    # 表现为「容器一直 Restarting」。
+    command: ["node", "server.js"]
+    # 用 bind mount 挂产物目录，升级时只需替换宿主机上的目录并重启容器
+    volumes:
+      # 应用代码只读挂载 —— 升级时替换宿主机目录并重启容器即可
+      - ..:/app:ro
+      # 配置与数据目录单独可写挂载。
+      # ⚠️ 必须**独立可写**：平台启动时要写 config/local.json，
+      # 只读挂载整个 /app 会启动失败（EACCES）。
+      #
+      # ⚠️ 路径是**相对于本 compose 文件所在目录**（deploy/）解析的，
+      # 不是相对于执行命令时的当前目录 —— 所以是 ../config 而不是 ./config。
+      # 写成 ./config 会解析到 deploy/config（不存在），容器启动后直接退出。
+      - ../config:/app/config
+      - ../data:/app/data
+      - ../logs:/app/logs
+    environment:
+      PORT: "8080"
+      HOST: "0.0.0.0"
+      # Zabbix 连接信息
+      #
+      # ⚠️ **不要在这里声明 ZABBIX_URL / ZABBIX_TOKEN 等变量**：
+      # compose 的变量展开无论用 ${VAR-default} 还是 ${VAR:-default}，
+      # 只要宿主把变量设成空串，就会把**空字符串**传进容器，
+      # 而空字符串会**覆盖** config/local.json 里的值 → zabbixUrl 变空 → 平台启动即退出。
+      #
+      # 正确做法二选一：
+      #   A) 全部写在 config/local.json 里（推荐，容器只声明下面这行）
+      #   B) 用 env_file 引入一个完整的环境变量文件（该文件里没有的变量不会被设置）
+      #      env_file: ./config/monitor.env
+      ZABBIX_CONFIG_FILE: /app/config/local.json
+      # 这些变量恒定安全（空值无副作用），可以放心声明
+      NODE_ENV: production
+      TZ: ${TZ-Asia/Shanghai}
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    ports:
+      - "${MONITOR_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    # 可选：引入环境变量文件（Zabbix 连接信息等）。
+    # 文件里没写的变量不会被设置，因此不会覆盖 config/local.json。
+    # 用法：把 deploy/systemd/jiankong-monitor.env.example 复制到
+    #       config/monitor.env 并按实际修改，然后取消下面这行的注释。
+    # env_file:
+    #   - ../config/monitor.env
+    # 只读根文件系统 + 最小权限
+    read_only: false
+    security_opt:
+      - no-new-privileges:true
+

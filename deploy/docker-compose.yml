@@ -1,0 +1,271 @@
+# 一体化部署：Zabbix 核心组件（数据库 + Server + Web/API）+ 监控平台「简控」
+#
+# 对外只暴露「简控」一个端口（默认 8080）。Zabbix Web/API 仅在容器网络内可达，
+# 由简控代理调用，用户无需再登录 Zabbix 界面。
+#
+# 用法：见 deploy/README.md 或执行 ./deploy/deploy.sh up
+
+services:
+  # ---------- 数据库：Zabbix 唯一的持久化组件 ----------
+  postgres:
+    image: postgres:16-alpine
+    container_name: jiankong-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-zabbix}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?未设置 POSTGRES_PASSWORD，请先在 deploy/.env 中配置}
+      POSTGRES_DB: ${POSTGRES_DB:-zabbix}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - monitor
+
+  # ---------- Zabbix Server：采集、触发器计算、告警生成 ----------
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:alpine-8.0-latest
+    container_name: jiankong-zabbix-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_SERVER_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-zabbix}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?未设置 POSTGRES_PASSWORD，请先在 deploy/.env 中配置}
+      POSTGRES_DB: ${POSTGRES_DB:-zabbix}
+      ZBX_SERVER_NAME: ${ZBX_SERVER_NAME:-简控监控平台}
+      ZBX_CACHESIZE: ${ZBX_CACHESIZE:-128M}
+      # ICMP pinger 默认只有 1 个进程，需串行处理全部 icmpping 项（每个都要等 fping 子进程往返），
+      # 单进程「忙碌率」会长期虚高到 90%+，误报「ICMP pinger 进程利用率过高」。
+      # 提高到 4 个进程可并行分摊，单进程忙碌率显著下降。
+      ZBX_STARTPINGERS: ${ZBX_STARTPINGERS:-4}
+      # IPMI 采集进程数。Zabbix 6.0+ 把 IPMI 采集拆成独立的 ipmi poller，
+      # 默认 0（禁用），此时所有 type=12（IPMI）的监控项会报
+      # 「"ipmi poller" is disabled in configuration」而永远采不到值。
+      # 配置项 StartIPMIPollers 写的是 ${ZBX_STARTIPMIPOLLERS} 占位符，
+      # 必须在这里注入同名环境变量，否则 Zabbix 读不到会静默退化回默认值 0。
+      ZBX_STARTIPMIPOLLERS: ${ZBX_STARTIPMIPOLLERS:-1}
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      # 被监控主机上运行的 Agent 需主动上报，才需要对外开放 10051
+      - "${ZBX_TRAPPER_PORT:-10051}:10051"
+    volumes:
+      - zabbix-alerts:/var/lib/zabbix/alertscripts
+      # 与「简控」平台共享的配置卷。
+      # 平台在「设置 → Zabbix 参数」里调整服务端启动参数（进程数 / 缓存 / 超时等）时
+      # 直接改写这里的 zabbix_server_*.conf，Zabbix Server 重启后加载新值。
+      # 注意：首次创建卷时 Docker 会把镜像内的 /etc/zabbix 拷贝进来；
+      # 升级 zabbix 镜像后若新增了配置文件，需要把镜像里的新文件再拷进卷里。
+      - zabbix-conf:/etc/zabbix
+    networks:
+      - monitor
+
+  # ---------- Zabbix Agent 2：仅用于 Zabbix Server 自监控 ----------
+  # Zabbix 官方镜像在初始化时会自建一台名为「Zabbix server」的主机，
+  # 其接口固定指向 127.0.0.1:10050。若没有 agent 在该端口监听，
+  # 就会持续触发 "Linux: Zabbix agent is not available" 告警。
+  # 这里让 agent 与 zabbix-server 共享网络命名空间，agent 监听的 127.0.0.1:10050
+  # 就是 zabbix-server 容器内的 127.0.0.1:10050，无需改动 Zabbix 里的接口配置，
+  # 自监控即可恢复；ZBX_HOSTNAME 需与自监控主机的 technical host name 完全一致。
+  zabbix-agent:
+    image: zabbix/zabbix-agent2:alpine-8.0-latest
+    container_name: jiankong-zabbix-agent
+    restart: unless-stopped
+    network_mode: "service:zabbix-server"
+    depends_on:
+      - zabbix-server
+    environment:
+      ZBX_HOSTNAME: ${ZBX_SELF_HOSTNAME:-Zabbix server}
+      ZBX_SERVER_HOST: 127.0.0.1
+      ZBX_SERVER_PORT: 10051
+      ZBX_REFRESH_INTERVAL: 30
+      # 监听端口显式化（官方镜像默认即 10050，写出来避免升级后行为漂移）
+      ZBX_LISTENPORT: 10050
+      TZ: ${TZ:-Asia/Shanghai}
+
+  # ---------- Zabbix Web/API：只提供 API，不对外暴露界面 ----------
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:alpine-8.0-latest
+    container_name: jiankong-zabbix-web
+    restart: unless-stopped
+    depends_on:
+      - postgres
+      - zabbix-server
+    environment:
+      DB_SERVER_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-zabbix}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?未设置 POSTGRES_PASSWORD，请先在 deploy/.env 中配置}
+      POSTGRES_DB: ${POSTGRES_DB:-zabbix}
+      ZBX_SERVER_HOST: zabbix-server
+      ZBX_SERVER_PORT: 10051
+      ZBX_SERVER_NAME: ${ZBX_SERVER_NAME:-简控监控平台}
+      PHP_TZ: ${TZ:-Asia/Shanghai}
+      ZBX_MAXEXECUTIONTIME: 600
+      # 放宽 PHP 请求体上限，便于通过 API 导入较大的配置 XML
+      ZBX_POSTMAXSIZE: ${ZBX_POSTMAXSIZE:-128M}
+    volumes:
+      # 放宽上传体积，便于通过 API 导入较大的配置 XML（可选）
+      - ./nginx-large-body.conf:/etc/nginx/conf.d/zz-large-body.conf:ro
+    networks:
+      - monitor
+
+  # ---------- 监控平台「简控」：唯一对外入口 ----------
+  jiankong:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: jiankong/monitor:local
+    container_name: jiankong-platform
+    restart: unless-stopped
+    depends_on:
+      - zabbix-web
+    environment:
+      PORT: 8080
+      TZ: ${TZ:-Asia/Shanghai}
+      ZABBIX_URL: http://zabbix-web:8080/api_jsonrpc.php
+      ZABBIX_USER: ${ZBX_ADMIN_USER:-Admin}
+      ZABBIX_PASSWORD: ${ZBX_ADMIN_PASSWORD:-zabbix}
+      ZABBIX_TOKEN: ${ZBX_API_TOKEN:-}
+      DEMO_MODE: "false"
+      # ---- Zabbix 参数管理 ----
+      # Zabbix Server 配置文件目录（与 zabbix-server 服务共享同一个卷）
+      ZBX_CONF_DIR: /etc/zabbix
+      # 受控运维通道：用于「保存服务端参数」后一键重启 Zabbix Server
+      OPS_BROKER_URL: http://ops-broker:9099
+      OPS_TOKEN: ${OPS_TOKEN:-}
+      ZBX_OPS_SSH_HOST: ${ZBX_OPS_SSH_HOST:-}
+      ZBX_OPS_SSH_USER: ${ZBX_OPS_SSH_USER:-gsgs}
+      ZBX_OPS_SSH_PORT: ${ZBX_OPS_SSH_PORT:-22}
+      ZBX_OPS_SSH_KEY: ${ZBX_OPS_SSH_KEY:-/opt/jiankong/ssh/jiankong_ops}
+    volumes:
+      # Zabbix Server 配置卷（读写）：平台在此调整服务端启动参数
+      - zabbix-conf:/etc/zabbix
+      # 受控运维通道的私钥（只读），由 deploy.sh 生成
+      - ./ssh:/opt/jiankong/ssh:ro
+    ports:
+      - "${PLATFORM_PORT:-8080}:8080"
+    networks:
+      - monitor
+
+  # ---------- Zabbix API 内网转发（跨机部署平台时用） ----------
+  #
+  # 背景：Zabbix Web 只在 docker 网络内可达（zabbix-web:8080），宿主 IP 上没有该端口。
+  # 若把「简控平台」部署在**另一台机器**上，它无法直连本机的 Zabbix API。
+  # 这个极小的 TCP 转发把容器内的 zabbix-web:8080 映射到宿主的一个端口。
+  #
+  # 为什么不给 zabbix-web 直接加 ports：
+  #   改 zabbix-web 的 ports 需要重建该容器（API 短暂中断）；
+  #   独立转发容器零侵入，且可随时 `docker compose stop` 关掉。
+  #   注意：自监控走的是 zabbix-server 的 10084（共享 netns），与本服务无关。
+  #
+  # 安全：默认绑 127.0.0.1（仅本机可达）。要开放给内网其它机器，
+  #   在 deploy/.env 里设 ZABBIX_API_PROXY_BIND=<本机内网IP>，例如 171.12.200.244。
+  zabbix-api-proxy:
+    image: node:20-alpine
+    container_name: jiankong-zabbix-api-proxy
+    restart: unless-stopped
+    command:
+      - node
+      - -e
+      - |
+        const net = require('net');
+        const TARGET_HOST = process.env.TARGET_HOST || 'zabbix-web';
+        const TARGET_PORT = Number(process.env.TARGET_PORT || 8080);
+        const LISTEN_PORT = Number(process.env.LISTEN_PORT || 8081);
+        const server = net.createServer((client) => {
+          const upstream = net.connect(TARGET_PORT, TARGET_HOST);
+          client.pipe(upstream);
+          upstream.pipe(client);
+          const drop = () => { client.destroy(); upstream.destroy(); };
+          client.on('error', drop);
+          upstream.on('error', drop);
+        });
+        server.on('error', (e) => { console.error('[zabbix-api-proxy] ' + e.message); process.exit(1); });
+        server.listen(LISTEN_PORT, '0.0.0.0', () => {
+          console.log('[zabbix-api-proxy] ' + TARGET_HOST + ':' + TARGET_PORT + ' -> 0.0.0.0:' + LISTEN_PORT);
+        });
+    environment:
+      TARGET_HOST: zabbix-web
+      TARGET_PORT: "8080"
+      LISTEN_PORT: "8081"
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "${ZABBIX_API_PROXY_BIND:-127.0.0.1}:${ZABBIX_API_PROXY_PORT:-8081}:8081"
+    networks:
+      - monitor
+
+  # ---------- 运维代理：仅暴露「重启 Zabbix Server」 ----------
+  # 服务端启动参数改完后需要重启 Zabbix Server 才生效。
+  # 平台容器不直接持有 docker.sock，而是由这个极小的代理容器代为转发，
+  # 并且只允许一个动作 + 共享令牌鉴权，避免把宿主 root 权限暴露给平台。
+  ops-broker:
+    image: node:20-alpine
+    container_name: jiankong-ops-broker
+    restart: unless-stopped
+    command: ["node", "/opt/jiankong/ops-broker.js"]
+    environment:
+      OPS_PORT: 9099
+      OPS_TOKEN: ${OPS_TOKEN:-}
+      OPS_TARGET_CONTAINER: jiankong-zabbix-server
+      DOCKER_SOCKET: /var/run/docker.sock
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - ./ops-broker.js:/opt/jiankong/ops-broker.js:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - monitor
+
+  # ---------- 一次性任务：把 Admin 口令升级为 .env 中指定的强口令 ----------
+  # Zabbix 官方镜像会把 Admin 口令固定初始化为 zabbix，且不支持 ZBX_ADMIN_PASSWORD
+  # 环境变量，因此由本任务在数据库初始化后统一改密（幂等，可重复执行）。
+  init-admin:
+    image: jiankong/monitor:local
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    profiles: ["tools"]
+    depends_on:
+      - zabbix-web
+    environment:
+      ZABBIX_URL: http://zabbix-web:8080/api_jsonrpc.php
+      ZBX_ADMIN_USER: ${ZBX_ADMIN_USER:-Admin}
+      ZBX_ADMIN_PASSWORD: ${ZBX_ADMIN_PASSWORD:-zabbix}
+    command: ["node", "/app/deploy/init-admin.js"]
+    networks:
+      - monitor
+
+  # ---------- 一次性任务：把导出的配置导入 Zabbix（按需运行）----------
+  importer:
+    image: jiankong/monitor:local
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    profiles: ["tools"]
+    depends_on:
+      - zabbix-web
+    environment:
+      ZABBIX_URL: http://zabbix-web:8080/api_jsonrpc.php
+      ZABBIX_USER: ${ZBX_ADMIN_USER:-Admin}
+      ZABBIX_PASSWORD: ${ZBX_ADMIN_PASSWORD:-zabbix}
+      IMPORT_DIR: /import
+    volumes:
+      - ../exports:/import:ro
+    command: ["node", "/app/deploy/import-config.js"]
+    networks:
+      - monitor
+
+networks:
+  monitor:
+    driver: bridge
+
+volumes:
+  pgdata:
+  zabbix-alerts:
+  # Zabbix Server 配置文件卷：平台与 Zabbix Server 共享，用于在设置页调整服务端启动参数
+  zabbix-conf:

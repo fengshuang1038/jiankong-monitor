@@ -1,0 +1,73 @@
+# 简控监控平台 —— systemd 服务单元（模板）
+#
+# 安装脚本会做两件事：
+#   1. 把 @占位符@ 替换成实际值
+#   2. 写到 /etc/systemd/system/<服务名>.service
+#
+# ⚠️ 下方配置项**不带 # 前缀**才是生效的配置。
+#    注释只用于说明，不要给配置项加 # —— 否则 systemd 会报
+#    「Service has no ExecStart=, ExecStop=, or SuccessAction」。
+
+[Unit]
+Description=简控统一监控平台 (@SERVICE_NAME@)
+Documentation=file://@INSTALL_DIR@/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@RUN_USER@
+Group=@RUN_GROUP@
+
+# @INSTALL_DIR@ = 安装目录根（如 /opt/jiankong-monitor）
+# @APP_DIR@    = 当前生效版本目录（如 /opt/jiankong-monitor/app）
+#
+# ⚠️ 两个路径不能混用：
+#   应用代码在 app/（每次升级替换，回滚靠切换它）
+#   运行期配置在安装目录根的 config/（**跨版本保留**，升级回滚都不丢）
+# 如果把配置放进 app/config/，升级时就会被新版本覆盖。
+WorkingDirectory=@APP_DIR@
+ExecStart=@APP_DIR@/scripts/run.sh
+
+# 告诉应用配置目录在哪 —— 平台据此读写 config/local.json
+Environment=INSTALL_DIR=@INSTALL_DIR@
+
+# 启动后自检。
+# ⚠️ 必须带 HEALTHCHECK_WAIT —— 服务刚启动时端口还没监听，
+#    立即探测会失败并让 systemd 判定「启动失败」进而杀掉主进程。
+# 前缀 `-` 表示忽略本步的退出码：真正的健康门禁在部署流程里
+#    （deploy.sh 会等就绪 + 校验产物清单），这里只是兜底记录。
+Environment=PORT=@PORT@
+Environment=HEALTHCHECK_WAIT=30
+ExecStartPost=-@APP_DIR@/scripts/healthcheck.sh
+
+# 环境变量文件：部署时用 --env-file 传上来的那份
+# 文件不存在时 systemd 忽略该行（前面的 - 就是这个含义）
+EnvironmentFile=-@CONFIG_DIR@/env
+
+# 优雅停止：先 SIGTERM 让 Node 关闭，再超时 SIGKILL
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# 自动重启：平台是监控面，不该因为一次异常就长期挂掉
+Restart=on-failure
+RestartSec=5
+
+# 日志：交给 journald，不自己轮转
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=@SERVICE_NAME@
+
+# 资源与安全加固
+LimitNOFILE=65535
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+# ⚠️ ProtectHome=true 会让 systemd **无法访问 /home 下的任何文件**。
+# 安装目录在 /home（用户目录，如 ~/.local/...）时必须设为 false，
+# 否则服务启动报 203/EXEC。安装目录在 /opt 等系统路径时保持 true。
+ProtectHome=@PROTECT_HOME@
+ReadWritePaths=@CONFIG_DIR@ @DATA_DIR@ @LOG_DIR@
+
+[Install]
+WantedBy=multi-user.target

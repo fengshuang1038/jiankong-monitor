@@ -1,0 +1,341 @@
+'use strict';
+/**
+ * 设备详情弹窗的前端冒烟测试。
+ *
+ * 验证「点击设备名称 → 展示设备具体参数」这条链路：
+ *   1. 设备列表里的名称是可点击的详情入口
+ *   2. 详情弹窗能渲染占用率 / 温度 / 功率 / 接口状态与吞吐率 / 存储 / 告警
+ *   3. 吞吐率、容量、运行时长的单位换算正确
+ *   4. 接口筛选（全部 / 正常 / 断开 / 有错包）与「显示全部」生效
+ *   5. 没有采集项时给出明确空态，而不是空白
+ *
+ * 用 Node vm + 极简 DOM 桩加载 public/js/app.js，不连后端。
+ *
+ * 运行：node test/device-detail-ui.test.js
+ */
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const APP = path.join(__dirname, '..', 'public', 'js', 'app.js');
+const HTML = path.join(__dirname, '..', 'public', 'index.html');
+
+let pass = 0;
+let fail = 0;
+function check(name, fn) {
+  try {
+    const r = fn();
+    if (r === false) throw new Error('断言为 false');
+    pass++;
+    console.log(`  ✓ ${name}`);
+  } catch (err) {
+    fail++;
+    console.log(`  ✗ ${name}\n      ${err.message}`);
+  }
+}
+function eq(actual, expected, msg) {
+  if (actual !== expected) throw new Error(`${msg || '值不相等'}：期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}`);
+  pass++;
+  console.log(`  ✓ ${msg || '值相等'}`);
+}
+function has(text, needle, msg) {
+  if (!String(text).includes(needle)) throw new Error(`${msg || '内容缺失'}：找不到 ${JSON.stringify(needle)}`);
+  pass++;
+  console.log(`  ✓ ${msg || '内容存在'}`);
+}
+
+/* ---------- 极简 DOM 桩 ---------- */
+
+const created = new Map();
+
+function makeEl(id) {
+  const el = {
+    id,
+    _html: '',
+    textContent: '',
+    value: '',
+    checked: false,
+    hidden: false,
+    disabled: false,
+    className: '',
+    style: { setProperty() {}, removeProperty() {}, getPropertyValue() { return ''; } },
+    dataset: {},
+    children: [],
+    selectedOptions: [],
+    options: [],
+    classList: {
+      _set: new Set(),
+      add(c) { this._set.add(c); },
+      remove(c) { this._set.delete(c); },
+      toggle(c, force) {
+        const on = force === undefined ? !this._set.has(c) : Boolean(force);
+        if (on) this._set.add(c); else this._set.delete(c);
+        return on;
+      },
+      contains(c) { return this._set.has(c); }
+    },
+    appendChild(c) { this.children.push(c); return c; },
+    removeChild(c) { this.children = this.children.filter((x) => x !== c); return c; },
+    remove() { this._removed = true; },
+    addEventListener() {},
+    removeEventListener() {},
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    closest() { return null; },
+    focus() {}, blur() {}, click() {},
+    setAttribute() {}, getAttribute() { return null; }, removeAttribute() {},
+    insertAdjacentHTML() {},
+    getBoundingClientRect() { return { width: 100, height: 20, top: 0, left: 0 }; },
+    scrollIntoView() {}
+  };
+  Object.defineProperty(el, 'innerHTML', {
+    get() { return el._html; },
+    set(v) { el._html = String(v); }
+  });
+  return el;
+}
+
+function getEl(id) {
+  if (!created.has(id)) created.set(id, makeEl(id));
+  return created.get(id);
+}
+
+const documentStub = {
+  getElementById: (id) => getEl(id),
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  createElement: (tag) => makeEl('<' + tag + '>'),
+  createDocumentFragment: () => makeEl('#fragment'),
+  body: makeEl('body'),
+  documentElement: makeEl('html'),
+  addEventListener() {},
+  removeEventListener() {}
+};
+
+const localStorageStub = {
+  _d: {},
+  getItem(k) { return this._d[k] === undefined ? null : this._d[k]; },
+  setItem(k, v) { this._d[k] = String(v); },
+  removeItem(k) { delete this._d[k]; }
+};
+
+const windowStub = {
+  addEventListener() {},
+  removeEventListener() {},
+  innerWidth: 1440,
+  innerHeight: 900,
+  scrollTo() {},
+  matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  localStorage: localStorageStub
+};
+
+/* ---------- 模拟后端数据 ---------- */
+
+const DEVICES = [{
+  id: '2001', name: '中心汇聚交换机', host: 'CORE-01', ip: '171.12.200.254', port: '161',
+  type: 'network', typeLabel: '网络设备', status: 'online', statusLabel: '在线',
+  groups: ['网络设备'], group: '网络设备', templates: ['华为 VRP by SNMP'],
+  protocol: 'SNMP', mode: 'snmp', snmpVersion: 2, ifaceType: 2,
+  problemCount: 1, description: '核心交换机'
+}];
+
+const DETAIL = {
+  host: {
+    id: '2001', name: '中心汇聚交换机', ip: '171.12.200.254', port: '161',
+    type: 'network', typeLabel: '网络设备', status: 'online', statusLabel: '在线',
+    group: '网络设备', groups: ['网络设备'], templates: ['华为 VRP by SNMP'],
+    protocol: 'SNMP', snmpVersion: 2, description: '核心交换机'
+  },
+  metrics: {
+    cpu: { metric: 'cpu', value: 22.5, unit: '%', source: 'system.cpu.util', clock: 1796777000000, stale: false },
+    memory: { metric: 'memory', value: 48.1, unit: '%', source: 'vm.memory.util', clock: 1796777000000, stale: false },
+    disk: { metric: 'disk', value: 61.2, unit: '%', source: 'vfs.fs.size[/,pused]', clock: 1796777000000, stale: false },
+    process: { metric: 'process', value: 128, unit: '个', source: 'proc.num', clock: 1796777000000, stale: false },
+    hardware: null
+  },
+  info: {
+    model: 'HUAWEI S5720 Routing Switch',
+    serial: '2102350DLUDMJ9002655',
+    os: 'Version 5.170 V200R010C00SPC600',
+    systemName: 'GYDS-HKYQZ-SW1',
+    uptime: 1032546,
+    load: [{ label: '1 分钟平均负载', value: 1.83, clock: 1796777000000 }]
+  },
+  sensors: {
+    temperature: [{ label: 'MPU Board 0', value: 51, unit: '°C', clock: 1796777000000, source: 'sensor.temp.value[hwEntityTemperature.1]' }],
+    fan: [{ label: '#0', value: 1, text: '正常', state: 'normal', clock: 1796777000000, source: 'sensor.fan.status[hwEntityFanState.0.0]' }],
+    power: [{ label: 'CPU Power', value: 96, unit: 'W', clock: 1796777000000, source: 'ipmi.value[CPU Power]' }],
+    voltage: [],
+    speed: []
+  },
+  hardware: null,
+  interfaces: [
+    {
+      name: 'GigabitEthernet0/0/1', description: 'to-GYDS-SW2', status: { code: 1, state: 'up', label: '正常' },
+      inBps: 812000000, outBps: 640000000, speedBps: 1000000000, ifType: { code: 6, label: '以太网' },
+      duplex: { code: 2, label: '全双工' }, inErrors: 0, outErrors: 0, inDiscards: 0, outDiscards: 0,
+      clock: 1796777000000, totalBps: 1452000000, utilization: 81.2, errorTotal: 0, state: 'up', statusLabel: '正常'
+    },
+    {
+      name: 'GigabitEthernet0/0/8', description: '备用链路', status: { code: 2, state: 'down', label: '断开' },
+      inBps: 0, outBps: 0, speedBps: 1000000000, ifType: { code: 6, label: '以太网' },
+      duplex: null, inErrors: 0, outErrors: 0, inDiscards: 0, outDiscards: 0,
+      clock: 1796777000000, totalBps: 0, utilization: 0, errorTotal: 0, state: 'down', statusLabel: '断开'
+    }
+  ],
+  filesystems: [{ name: '/', pused: 61.2, used: 55671455744, total: 101859844096, free: 40966901760, clock: 1796777000000 }],
+  alerts: [{ id: '99001', nameZh: 'CPU 使用率高于 85%', severity: 4, severityLabel: '严重', severityKey: 'high', clock: 1796776900000, acknowledged: false }],
+  summary: {
+    interfaceTotal: 2, interfaceUp: 1, interfaceDown: 1,
+    temperatureMax: 51, temperatureMaxLabel: 'MPU Board 0',
+    throughputIn: 812000000, throughputOut: 640000000, filesystemMax: 61.2
+  },
+  updatedAt: 1796777000000
+};
+
+const sandbox = {
+  console,
+  setTimeout,
+  clearTimeout,
+  setInterval,
+  clearInterval,
+  document: documentStub,
+  window: windowStub,
+  localStorage: localStorageStub,
+  location: { href: 'http://x/', search: '', hash: '' },
+  navigator: { clipboard: { writeText: () => Promise.resolve() } },
+  fetch: (url) => {
+    const p = String(url);
+    let payload = {};
+    if (p.includes('/api/hosts/detail')) payload = DETAIL;
+    else if (p.includes('/api/hosts/metrics')) payload = { metrics: {}, updatedAt: Date.now() };
+    else if (p.includes('/api/hosts')) payload = DEVICES;
+    else if (p.includes('/api/overview')) payload = { total: 1, byType: {}, status: {}, severity: {}, alerts: [], recentAlerts: [] };
+    else if (p.includes('/api/alerts')) payload = [];
+    else if (p.includes('/api/meta')) payload = { groups: [], templates: [] };
+    else if (p.includes('/api/health')) payload = { ok: true };
+    else if (p.includes('/api/config')) payload = { demo: false };
+    return Promise.resolve({ ok: true, status: 200, headers: { get: () => null }, json: () => Promise.resolve(payload) });
+  },
+  showWidget: () => {},
+  renderAlertRows: () => {}
+};
+
+const ctx = vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(APP, 'utf8'), ctx, { filename: 'app.js' });
+
+const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevices, formatBps, formatBytes, formatUptime, state })', ctx);
+
+(async () => {
+  console.log('=== 设备列表里的名称是详情入口 ===');
+
+  api.state.devices = DEVICES;
+  api.renderDevices();
+  const rows = getEl('deviceRows').innerHTML;
+  has(rows, 'data-device-detail="2001"', '设备名称应渲染成详情入口');
+  has(rows, '中心汇聚交换机', '设备名称本身要显示出来');
+
+  console.log('\n=== 打开详情并渲染各分区 ===');
+
+  await api.openDeviceDetail('2001');
+  eq(getEl('deviceDetailModal').hidden, false, '详情弹窗应打开');
+  has(getEl('deviceDetailTitle').textContent, '中心汇聚交换机', '标题应带上设备名');
+
+  const html = getEl('deviceDetailBody').innerHTML;
+  has(html, '资源占用率', '应渲染资源占用率区块');
+  has(html, 'CPU 使用率', '应有 CPU 使用率');
+  has(html, '内存使用率', '应有内存使用率');
+  has(html, '硬盘使用率', '应有硬盘使用率');
+  has(html, '进程数', '应有进程数');
+  has(html, '温度', '应有温度区块');
+  has(html, 'MPU Board 0', '应有温度传感器标签');
+  has(html, '51', '应显示温度值');
+  has(html, '功率', '应有功率区块');
+  has(html, '96', '应显示功率值');
+  has(html, '风扇', '应有风扇区块');
+  has(html, '网络接口', '应有网络接口区块');
+  has(html, 'GigabitEthernet0/0/1', '应列出接口名');
+  has(html, '链路速率', '接口表应有链路速率列');
+  has(html, '存储分区', '应有存储分区区块');
+  has(html, '当前告警', '应有当前告警区块');
+  has(html, 'CPU 使用率高于 85%', '应显示告警内容');
+  has(html, 'HUAWEI S5720 Routing Switch', '应显示设备型号');
+
+  console.log('\n=== 单位换算 ===');
+
+  eq(api.formatBps(999), '999 bps', '小于 1K 用 bps');
+  eq(api.formatBps(1500), '1.5 Kbps', '1.5K 用 Kbps');
+  eq(api.formatBps(2500000), '2.50 Mbps', '2.5M 用 Mbps');
+  eq(api.formatBps(1500000000), '1.50 Gbps', '1.5G 用 Gbps');
+  eq(api.formatBytes(512), '512 B', '小于 1K 用 B');
+  eq(api.formatBytes(1048576), '1.0 MB', '1M 用 MB');
+  eq(api.formatBytes(55671455744), '51.85 GB', '51.8G 用 GB');
+  eq(api.formatUptime(1032546), '11 天 22 小时', '运行时间换算');
+  eq(api.formatUptime(0), '—', '运行时间为 0 显示占位');
+
+  console.log('\n=== 接口筛选与展开 ===');
+
+  has(html, 'data-detail-filter="all"', '应有筛选按钮');
+  has(html, 'data-detail-filter="down"', '应有「断开」筛选');
+  has(html, 'data-detail-filter="error"', '应有「有错包」筛选');
+
+  api.state.deviceDetailFilter = 'down';
+  api.renderDeviceDetail();
+  const downHtml = getEl('deviceDetailBody').innerHTML;
+  has(downHtml, 'GigabitEthernet0/0/8', '筛选后应显示断开的接口');
+  check('筛选后不应显示正常的接口', () => !downHtml.includes('to-GYDS-SW2'));
+
+  api.state.deviceDetailFilter = 'all';
+  api.state.deviceDetailExpanded = true;
+  api.renderDeviceDetail();
+
+  // 接口数量超过 20 条时应出现「显示全部」按钮
+  const many = JSON.parse(JSON.stringify(DETAIL));
+  many.interfaces = [];
+  for (let i = 0; i < 25; i++) {
+    many.interfaces.push({
+      name: `GigabitEthernet0/0/${i + 1}`, description: '', status: { code: 1, state: 'up', label: '正常' },
+      inBps: 1000 * (i + 1), outBps: 500 * (i + 1), speedBps: 1000000000, ifType: { code: 6, label: '以太网' },
+      duplex: null, inErrors: 0, outErrors: 0, inDiscards: 0, outDiscards: 0,
+      clock: 1796777000000, totalBps: 1500 * (i + 1), utilization: 0.1, errorTotal: 0, state: 'up', statusLabel: '正常'
+    });
+  }
+  api.state.deviceDetail = many;
+  api.state.deviceDetailExpanded = false;
+  api.renderDeviceDetail();
+  const manyHtml = getEl('deviceDetailBody').innerHTML;
+  has(manyHtml, 'data-detail-expand', '接口多时应能展开全部');
+  has(manyHtml, '显示全部 25 个接口', '展开按钮应说明总数');
+  check('默认只渲染前 20 个接口', () => !manyHtml.includes('GigabitEthernet0/0/21'));
+  api.state.deviceDetailExpanded = true;
+  api.renderDeviceDetail();
+  has(getEl('deviceDetailBody').innerHTML, 'GigabitEthernet0/0/21', '展开后应显示剩余接口');
+
+  console.log('\n=== 空态 ===');
+
+  api.state.deviceDetail = {
+    host: { id: '2002', name: 'PC-JQ', ip: '10.0.0.1' },
+    metrics: { cpu: null, memory: null, disk: null, process: null, hardware: null },
+    info: {}, sensors: { temperature: [], fan: [], power: [], voltage: [], speed: [] },
+    hardware: null, interfaces: [], filesystems: [], alerts: [],
+    summary: { interfaceTotal: 0, interfaceUp: 0, interfaceDown: 0, temperatureMax: null, throughputIn: 0, throughputOut: 0 },
+    updatedAt: Date.now()
+  };
+  api.renderDeviceDetail();
+  const emptyHtml = getEl('deviceDetailBody').innerHTML;
+  has(emptyHtml, '无采集项', '没有资源指标时要有明确说明');
+  has(emptyHtml, '没有网络接口类采集项', '没有接口时要有明确说明');
+  has(emptyHtml, '当前没有未恢复的问题', '没有告警时要有明确说明');
+
+  console.log('\n=== 弹窗结构 ===');
+
+  const page = fs.readFileSync(HTML, 'utf8');
+  has(page, 'id="deviceDetailModal"', '应有详情弹窗容器');
+  has(page, 'id="deviceDetailBody"', '应有详情内容容器');
+  has(page, 'id="reloadDeviceDetail"', '应有刷新按钮');
+
+  console.log(`\n通过 ${pass} 项，失败 ${fail} 项`);
+  if (fail) process.exit(1);
+  process.exit(0);
+})().catch((e) => { console.error('ERR:', e && e.stack ? e.stack : e); process.exit(1); });

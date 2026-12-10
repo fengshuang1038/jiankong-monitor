@@ -1,0 +1,92 @@
+{
+  "$comment": "环境矩阵 —— 打包与部署的唯一参数事实源。每档环境一份；缺项回落到 defaults。",
+  "$schema_version": 1,
+  "defaults": {
+    "app_name": "jiankong-monitor",
+    "install_dir": "/opt/jiankong-monitor",
+    "run_user": "jiankong",
+    "run_group": "jiankong",
+    "app_port": 8080,
+    "node_min_version": 18,
+    "node_recommended_version": 20,
+    "use_systemd": true,
+    "health_timeout_seconds": 30,
+    "keep_releases": 3,
+    "backup_before_upgrade": true
+  },
+  "environments": {
+    "dev": {
+      "description": "本地开发环境。允许连演示数据，端口固定，避免与其它实例冲突。",
+      "service_name": "jiankong-monitor-dev",
+      "install_dir": "$HOME/.local/jiankong-monitor",
+      "run_user": "$USER",
+      "run_group": "$USER",
+      "app_port": 18080,
+      "use_systemd": false,
+      "demo_mode": true,
+      "keep_releases": 2,
+      "backup_before_upgrade": false,
+      "env_vars": {
+        "DEMO_MODE": "true",
+        "NODE_ENV": "development"
+      }
+    },
+    "test": {
+      "description": "测试环境。可连测试用 Zabbix，保留少量历史版本便于回滚比对。",
+      "service_name": "jiankong-monitor-test",
+      "install_dir": "/opt/jiankong-monitor-test",
+      "app_port": 18081,
+      "use_systemd": true,
+      "demo_mode": false,
+      "keep_releases": 3,
+      "env_vars": {
+        "DEMO_MODE": "false",
+        "NODE_ENV": "production"
+      },
+      "required_env_vars": [
+        "ZABBIX_URL"
+      ]
+    },
+    "staging": {
+      "description": "预发布环境。配置与生产一致，但独立实例与端口，可承接生产流量做验证。",
+      "service_name": "jiankong-monitor-staging",
+      "install_dir": "/opt/jiankong-monitor-staging",
+      "app_port": 18082,
+      "use_systemd": true,
+      "demo_mode": false,
+      "keep_releases": 3,
+      "env_vars": {
+        "DEMO_MODE": "false",
+        "NODE_ENV": "production"
+      },
+      "required_env_vars": [
+        "ZABBIX_URL"
+      ]
+    },
+    "prod": {
+      "description": "生产环境。保留历史版本以便快速回滚，部署前强制备份。",
+      "service_name": "jiankong-monitor",
+      "install_dir": "/opt/jiankong-monitor",
+      "app_port": 8080,
+      "use_systemd": true,
+      "demo_mode": false,
+      "keep_releases": 5,
+      "backup_before_upgrade": true,
+      "env_vars": {
+        "DEMO_MODE": "false",
+        "NODE_ENV": "production"
+      },
+      "required_env_vars": [
+        "ZABBIX_URL"
+      ]
+    }
+  },
+  "$replace_notes": {
+    "install_dir": "按目标主机实际规划调整；含 $HOME / $USER 的值由部署脚本在目标机上展开",
+    "run_user": "生产建议用专用非特权系统账号；dev 可用当前登录用户",
+    "app_port": "需与目标机 nginx / 其它实例的端口不冲突",
+    "service_name": "同机部署多实例时必须唯一（systemd 单元名）",
+    "required_env_vars": "部署前必须由调用方提供，缺失则终止部署（避免连错 Zabbix）",
+    "keep_releases": "保留的历史版本数，回滚时从最新的历史版本挑"
+  }
+}

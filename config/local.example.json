@@ -1,0 +1,16 @@
+{
+  "_note": "简控监控平台运行期配置样例。复制为 local.json 后按实际情况修改；口令类字段建议 chmod 600。",
+  "_zabbixUrl_hint": "Zabbix API 地址。容器内用容器名（如 http://zabbix-web:8080/api_jsonrpc.php），裸机用实际地址",
+  "zabbixUrl": "http://zabbix-web:8080/api_jsonrpc.php",
+  "_token_hint": "API Token（推荐，权限最小）；留空则用下面的账号密码",
+  "token": "",
+  "username": "Admin",
+  "password": "",
+  "port": 8080,
+  "cacheTtl": 30,
+  "verifyTls": true,
+  "authMode": "auto",
+  "demo": false,
+  "_allowZabbixProxy_hint": "是否提供 Zabbix 官方界面入口（/zabbix）。默认 true —— 本平台是 Zabbix 的前端优化层，官方界面随时可达",
+  "allowZabbixProxy": true
+}

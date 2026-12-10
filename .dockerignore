@@ -1,0 +1,15 @@
+# 版本与依赖
+node_modules
+.git
+.gitignore
+
+# 运行期与本地数据，不进镜像
+config/local.json
+exports
+tools
+
+# 文档与临时文件
+*.md
+*.zip
+*.log
+.DS_Store

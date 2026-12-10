@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>简控 · Zabbix 前端优化层</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <svg class="svg-sprite" aria-hidden="true">
+    <symbol id="i-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-device" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><circle cx="7" cy="7.5" r="1"/><circle cx="7" cy="16.5" r="1"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17h.01"/></symbol>
+    <symbol id="i-setting" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-template" viewBox="0 0 24 24"><rect x="3" y="3" width="13" height="13" rx="2"/><path d="M9 21h12V9"/></symbol>
+    <symbol id="i-group" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v1"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 15a4 4 0 0 1 3 4v1"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 20 4.5-1 11-11a2 2 0 0 0-2.8-2.8l-11 11L4 20Z"/><path d="m14.5 6.5 3 3"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M4 18v1a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5Z"/></symbol>
+  </svg>
+
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">简</div>
+        <div class="brand-text"><strong>简控</strong><span>Zabbix 前端优化与简化层</span></div>
+      </div>
+      <nav class="nav">
+        <button class="nav-item active" data-view="overview"><svg><use href="#i-dashboard"/></svg>总览</button>
+        <button class="nav-item" data-view="devices"><svg><use href="#i-device"/></svg>设备</button>
+        <button class="nav-item" data-view="templates"><svg><use href="#i-template"/></svg>模板</button>
+        <button class="nav-item" data-view="alerts"><svg><use href="#i-alert"/></svg>告警<span class="nav-badge" id="navAlertCount">0</span></button>
+        <button class="nav-item" data-view="settings"><svg><use href="#i-setting"/></svg>设置</button>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="side-line"><span class="dot" id="sideDot"></span><span id="sideMode">连接中</span></div>
+        <div class="side-sub" id="sideVersion">—</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="pageTitle">总览</h1>
+          <p class="page-sub" id="pageSub">设备与告警的整体运行状态</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="mode-badge" id="modeBadge">演示数据</span>
+          <span class="update-time" id="updateTime">—</span>
+          <button class="btn btn-ghost" id="refreshBtn" title="刷新数据"><svg><use href="#i-refresh"/></svg>刷新</button>
+        </div>
+      </header>
+
+      <div class="error-bar" id="errorBar" hidden></div>
+
+      <!-- 总览 -->
+      <section class="view" id="view-overview">
+        <div class="dash-toolbar">
+          <span class="dash-hint" id="dashHint">点击模块可跳转到对应功能页</span>
+          <div class="toolbar-right">
+            <button class="btn btn-ghost" id="themeQuickBtn" title="切换主题色">主题</button>
+            <button class="btn btn-ghost" id="customizeBtn">自定义布局</button>
+          </div>
+        </div>
+        <div class="dash-editor" id="dashEditor" hidden>
+          <div class="editor-title">添加模块</div>
+          <div class="module-palette" id="modulePalette">
+            <button class="palette-btn" data-add="clock">＋ 时钟</button>
+            <button class="palette-btn" data-add="deviceStatus">＋ 设备状态</button>
+            <button class="palette-btn" data-add="deviceAlerts">＋ 设备告警</button>
+            <button class="palette-btn" data-add="itemValue">＋ 监控项数值</button>
+            <button class="palette-btn" data-add="hostMetrics">＋ 主机监控</button>
+          </div>
+          <div class="editor-tip">按住模块标题栏的 <b>⋮⋮</b> 手柄拖动即可调整位置；在标题栏可设置大小、内容与删除。<b>完成编辑</b>后自动保存，误操作可用「撤销上一步」回退。</div>
+          <div class="toolbar-right">
+            <button class="btn btn-ghost" id="undoLayoutBtn" disabled>撤销上一步</button>
+            <button class="btn btn-ghost" id="resetLayout">恢复默认布局</button>
+          </div>
+        </div>
+        <div class="dash-grid" id="dashGrid"></div>
+      </section>
+
+      <!-- 设备 -->
+      <section class="view" id="view-devices" hidden>
+        <div class="toolbar group-filter-bar">
+          <div class="chips" id="groupFilterChips">
+            <button class="chip active" data-group="all">全部设备</button>
+          </div>
+          <div class="toolbar-right">
+            <button class="btn btn-ghost" id="manageGroupsBtn"><svg><use href="#i-group"/></svg>管理分组</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <div class="chips" id="typeChips">
+            <button class="chip active" data-type="all">全部</button>
+            <button class="chip" data-type="network">网络设备</button>
+            <button class="chip" data-type="server">服务器</button>
+            <button class="chip" data-type="host">虚拟主机</button>
+            <button class="chip" data-type="other">其他</button>
+          </div>
+          <div class="toolbar-right">
+            <label class="search"><svg><use href="#i-search"/></svg><input id="deviceSearch" type="search" placeholder="搜索名称或 IP"></label>
+            <select id="statusFilter" class="select"><option value="all">全部状态</option><option value="online">在线</option><option value="offline">离线</option><option value="unknown">未知</option><option value="disabled">已停用</option></select>
+            <button class="btn btn-ghost" id="importDevicesBtn"><svg><use href="#i-upload"/></svg>导入</button>
+            <button class="btn btn-ghost" id="exportDevicesBtn"><svg><use href="#i-download"/></svg>导出</button>
+            <button class="btn btn-ghost danger-ghost" id="batchDeleteDevicesBtn" disabled><svg><use href="#i-trash"/></svg>删除所选</button>
+            <button class="btn btn-primary" id="addDeviceBtn">添加设备</button>
+          </div>
+        </div>
+        <div class="panel table-panel">
+          <table class="table">
+            <thead><tr><th class="pick-col"><input type="checkbox" id="selectAllDevices" title="全选当前结果"></th><th>设备名称</th><th>类型</th><th>IP 地址</th><th>采集方式</th><th>所属分组</th><th>状态</th><th class="usage-col">CPU</th><th class="usage-col">内存</th><th class="usage-col">硬盘</th><th class="usage-col right">进程数</th><th class="hw-col">带外监控</th><th class="right">告警</th><th class="right">操作</th></tr></thead>
+            <tbody id="deviceRows"></tbody>
+          </table>
+          <div class="empty" id="deviceEmpty" hidden>没有符合条件的设备</div>
+        </div>
+      </section>
+
+      <!-- 模板 -->
+      <section class="view" id="view-templates" hidden>
+        <div class="toolbar">
+          <div class="chips" id="templateChips">
+            <button class="chip active" data-tpl="all">全部模板</button>
+            <button class="chip" data-tpl="domestic">国内设备</button>
+            <button class="chip" data-tpl="server">服务器</button>
+            <button class="chip" data-tpl="network">网络设备</button>
+          </div>
+          <div class="toolbar-right">
+            <label class="search"><svg><use href="#i-search"/></svg><input id="templateSearch" type="search" placeholder="搜索模板名称"></label>
+            <button class="btn btn-ghost" id="importTemplatesBtn"><svg><use href="#i-upload"/></svg>导入模板</button>
+            <button class="btn btn-ghost" id="exportTemplatesBtn" disabled><svg><use href="#i-download"/></svg>导出选中</button>
+          </div>
+        </div>
+        <div class="panel table-panel">
+          <table class="table">
+            <thead><tr><th class="pick-col"><input type="checkbox" id="selectAllTemplates" title="全选当前结果"></th><th>模板名称</th><th>模板组</th><th class="right">监控项</th><th class="right">触发器</th><th class="right">图形</th><th class="right">关联主机</th><th class="right">操作</th></tr></thead>
+            <tbody id="templateRows"></tbody>
+          </table>
+          <div class="empty" id="templateEmpty" hidden>没有符合条件的模板</div>
+        </div>
+      </section>
+
+      <!-- 告警 -->
+      <section class="view" id="view-alerts" hidden>
+        <div class="toolbar">
+          <div class="chips" id="severityChips">
+            <button class="chip active" data-severity="all">全部</button>
+            <button class="chip" data-severity="4+">严重及以上</button>
+            <button class="chip" data-severity="5">灾难</button>
+            <button class="chip" data-severity="4">严重</button>
+            <button class="chip" data-severity="3">一般严重</button>
+            <button class="chip" data-severity="2">警告</button>
+            <button class="chip" data-severity="1">信息</button>
+            <button class="chip" data-severity="0">未分类</button>
+          </div>
+          <div class="toolbar-right"><label class="check"><input type="checkbox" id="unackOnly">仅看未确认</label></div>
+        </div>
+        <div class="toolbar filter-row">
+          <div class="toolbar-right filter-controls">
+            <select id="alertHostFilter" class="select"><option value="all">全部主机</option></select>
+            <input id="alertKeyword" class="input" type="search" placeholder="搜索告警内容">
+            <select id="alertTimeFilter" class="select">
+              <option value="0">全部时间</option>
+              <option value="1">最近 1 小时</option>
+              <option value="24">最近 24 小时</option>
+              <option value="168">最近 7 天</option>
+            </select>
+            <select id="alertSortBy" class="select" title="排序字段">
+              <option value="severity">按告警级别</option>
+              <option value="clock">按发生时间</option>
+              <option value="host">按主机名称</option>
+              <option value="name">按告警名称</option>
+              <option value="acknowledged">按确认状态</option>
+            </select>
+            <button class="btn btn-ghost sort-dir" id="alertSortDir" data-dir="desc" title="切换升序/降序"><svg><use href="#i-sort"/></svg><span>降序</span></button>
+            <button class="btn btn-ghost" id="resetAlertFilter">重置筛选</button>
+            <button class="btn btn-ghost" id="exportAlertsBtn" title="按当前筛选条件导出告警 CSV（含主机、地址、连接方式、告警内容、告警等级）">
+              <svg><use href="#i-download"/></svg>导出告警
+            </button>
+            <button class="btn btn-ghost" id="exportAlertsFilterBtn" title="自定义筛选条件导出：按主机、告警等级、发生时间等组合筛选">
+              <svg><use href="#i-filter"/></svg>筛选导出
+            </button>
+          </div>
+        </div>
+        <div class="batch-bar">
+          <label class="check"><input type="checkbox" id="selectAllAlerts">全选当前结果</label>
+          <span class="selected-count" id="selectedCount">已选 0 条</span>
+          <select id="batchSeverity" class="select"><option value="5">改为灾难</option><option value="4">改为严重</option><option value="3">改为一般严重</option><option value="2">改为警告</option><option value="1">改为信息</option><option value="0">改为未分类</option></select>
+          <button class="btn btn-ghost" id="batchSeverityBtn">批量改级</button>
+          <button class="btn btn-primary" id="batchAckBtn">一键确认</button>
+        </div>
+        <div class="panel" id="alertList"></div>
+      </section>
+
+      <!-- 设置 -->
+      <section class="view" id="view-settings" hidden>
+        <div class="panel settings-panel">
+          <div class="panel-head"><h2>连接状态</h2><span class="panel-note">当前平台与 Zabbix 的运行情况</span></div>
+          <div class="status-grid" id="settingsStatus"></div>
+          <div class="form-actions">
+            <button class="btn btn-ghost" id="clearCacheBtn">清除数据缓存</button>
+            <button class="btn btn-ghost" id="testConnectionBtn">测试连接</button>
+            <span class="save-hint" id="testHint"></span>
+          </div>
+        </div>
+        <div class="panel settings-panel" id="zabbixConnPanel">
+          <div class="panel-head">
+            <h2>Zabbix 连接</h2>
+            <span class="panel-note">填服务器地址即可，互通就能连上</span>
+          </div>
+          <div class="conn-form">
+            <div class="conn-step">
+              <span class="conn-step-no">1</span>
+              <div class="conn-step-body">
+                <label class="field">
+                  <span>Zabbix 服务器地址</span>
+                  <input id="cfgUrl" type="text" placeholder="Zabbix 服务器地址" autocomplete="off" spellcheck="false">
+                  <small class="field-hint">填 IP 或域名即可（可带端口），不用写 <code>api_jsonrpc.php</code>，平台会自动探测接口路径。</small>
+                </label>
+                <div class="conn-probe" id="cfgProbeHint"></div>
+              </div>
+            </div>
+            <div class="conn-step">
+              <span class="conn-step-no">2</span>
+              <div class="conn-step-body">
+                <label class="field">
+                  <span>账号</span>
+                  <input id="cfgUser" type="text" placeholder="Admin" autocomplete="username" spellcheck="false">
+                </label>
+              </div>
+            </div>
+            <div class="conn-step">
+              <span class="conn-step-no">3</span>
+              <div class="conn-step-body">
+                <label class="field">
+                  <span>密码</span>
+                  <input id="cfgPassword" type="password" placeholder="Zabbix 账号密码" autocomplete="current-password">
+                </label>
+              </div>
+            </div>
+          </div>
+          <div class="conn-actions">
+            <button class="btn btn-ghost" id="testConnectionBtn">测试连接</button>
+            <button class="btn btn-primary" id="saveConfig">保存并连接</button>
+            <a class="btn btn-ghost conn-official-link" id="openZabbixUi" href="/zabbix/" target="_blank" rel="noopener">打开 Zabbix 官方界面 ↗</a>
+            <span class="save-hint" id="saveHint"></span>
+          </div>
+
+          <details class="conn-advanced" id="connAdvanced">
+            <summary>高级设置（一般不需要改动）</summary>
+            <div class="form-grid">
+              <label class="field full">
+                <span>API Token</span>
+                <input id="cfgToken" type="password" placeholder="留空表示不修改已保存的 Token" autocomplete="new-password">
+                <small class="field-hint">填了就优先用 Token 认证（权限最小）。留空则用上面的账号密码。</small>
+              </label>
+              <label class="field">
+                <span>认证方式</span>
+                <select id="cfgAuthMode" class="select">
+                  <option value="auto">自动（推荐）</option>
+                  <option value="token">仅 Token</option>
+                  <option value="cookie">仅账号密码</option>
+                </select>
+                <small class="field-hint">一般保持「自动」即可。</small>
+              </label>
+              <label class="field">
+                <span>缓存时间（秒）</span>
+                <input id="cfgTtl" type="number" min="5" max="600">
+                <small class="field-hint">Zabbix 数据在平台的缓存时长，越大越省请求。</small>
+              </label>
+              <label class="field full">
+                <span>内部通道地址（只读）</span>
+                <input id="cfgInternalUrl" type="text" readonly autocomplete="off" placeholder="由平台自动使用，无需修改">
+                <small class="field-hint">平台自身访问 Zabbix 用的内部地址，外部无法直接访问。</small>
+              </label>
+              <label class="field check-field">
+                <span class="check"><input type="checkbox" id="cfgDemo">使用演示数据（不连接 Zabbix）</span>
+                <small class="field-hint">勾选后不连真实 Zabbix，用内置样例数据。</small>
+              </label>
+              <label class="field check-field full">
+                <span class="check"><input type="checkbox" id="cfgAllowProxy">提供 Zabbix 官方界面入口（<code>/zabbix</code>）</span>
+                <small class="field-hint">默认开启。这是直达 Zabbix 官方 Web 的快捷入口 —— 本平台是 Zabbix 的前端优化层，官方界面本身始终可用，按需前往即可。关闭后仅保留这里的精简视图。</small>
+              </label>
+            </div>
+          </details>
+        </div>
+        <div class="panel settings-panel" id="zparamsPanel">
+          <div class="panel-head">
+            <h2>Zabbix 参数</h2>
+            <span class="panel-note">调整采集间隔、采集超时、告警阈值与服务端启动参数</span>
+          </div>
+          <div class="zparams-tabs" id="zparamsTabs">
+            <button class="zparams-tab is-active" data-tab="collection">采集间隔</button>
+            <button class="zparams-tab" data-tab="timeouts">采集超时</button>
+            <button class="zparams-tab" data-tab="macros">告警阈值</button>
+            <button class="zparams-tab" data-tab="server">服务端参数</button>
+          </div>
+          <div class="zparams-body" id="zparamsBody"></div>
+        </div>
+        <div class="panel settings-panel" id="themePanel">
+          <div class="panel-head"><h2>界面主题</h2><span class="panel-note">选择关键色，即时生效</span></div>
+          <div class="theme-grid" id="themeGrid"></div>
+        </div>
+        <div class="panel settings-panel">
+          <div class="panel-head"><h2>布局与数据</h2><span class="panel-note">常用维护操作</span></div>
+          <div class="settings-actions">
+            <button class="btn btn-ghost" id="settingsResetLayout">恢复默认总览布局</button>
+            <button class="btn btn-ghost" id="settingsExportDevices">导出设备清单 CSV</button>
+            <button class="btn btn-ghost" id="settingsGoTemplates">管理监控模板</button>
+            <button class="btn btn-ghost" id="settingsReload">重新加载全部数据</button>
+          </div>
+        </div>
+        <div class="panel hint-panel">
+          <div class="panel-head"><h2>接入与排障说明</h2></div>
+          <ul class="hints">
+            <li><b>推荐账号</b>：在 Zabbix 中为只读运维账号创建 API Token，避免使用 Administrator 密码。</li>
+            <li><b>采集方式</b>：网络设备用 SNMP，服务器用 Zabbix Agent；设备类型可在主机标签 <code>device_type</code> 中指定。</li>
+            <li><b>批量导入</b>：设备页「导入」弹窗可下载标准 CSV 模板；表头支持中英文，主机组不存在会自动创建。</li>
+            <li><b>Agent 不可用</b>：若报 <code>Zabbix agent is not available</code>，多为被管主机 <code>Server=</code> 白名单未含本服务器 IP，需在被管主机上添加后重启 agent。</li>
+            <li><b>数据边界</b>：本平台负责展示与常用操作，复杂告警规则与拓扑仍在 Zabbix 中维护。</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="modal-overlay" id="deviceModal" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="deviceModalTitle">添加设备到 Zabbix</h2>
+        <button class="modal-close" id="closeDeviceModal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="field"><span>设备显示名称</span><input id="devName" type="text" placeholder="例如：核心交换机-CORE-02"></label>
+          <label class="field"><span>主机名（唯一标识）</span><input id="devHost" type="text" placeholder="例如：SW-CORE-02"></label>
+          <label class="field"><span>IP 地址</span><input id="devIp" type="text" placeholder="10.20.0.9"></label>
+          <label class="field"><span>设备类型</span><select id="devType" class="select"><option value="network">网络设备</option><option value="server">服务器</option><option value="host">虚拟主机</option></select></label>
+          <label class="field"><span>采集方式</span><select id="devMode" class="select"><option value="snmp">SNMP</option><option value="agent">Zabbix Agent</option><option value="ipmi">IPMI（带外）</option><option value="jmx">JMX</option></select></label>
+          <label class="field"><span>端口</span><input id="devPort" type="text" value="161"></label>
+          <label class="field" id="snmpVersionField"><span>SNMP 版本</span><select id="devSnmpVersion" class="select"><option value="2">v2c</option><option value="1">v1</option><option value="3">v3</option></select></label>
+          <label class="field" id="communityField"><span>只读团体名</span><input id="devCommunity" type="text" placeholder="public"></label>
+          <div class="v3-fields" id="v3Fields" hidden>
+            <label class="field"><span>安全用户名</span><input id="devSecurityName" type="text"></label>
+            <label class="field"><span>安全级别</span><select id="devSecurityLevel" class="select"><option value="1">authNoPriv</option><option value="2">authPriv</option><option value="0">noAuthNoPriv</option></select></label>
+            <label class="field"><span>认证协议</span><select id="devAuthProtocol" class="select"><option value="MD5">MD5</option><option value="SHA">SHA</option><option value="SHA256">SHA256</option></select></label>
+            <label class="field"><span>认证密码</span><input id="devAuthPass" type="password"></label>
+            <label class="field"><span>隐私协议</span><select id="devPrivProtocol" class="select"><option value="AES">AES</option><option value="DES">DES</option></select></label>
+            <label class="field"><span>隐私密码</span><input id="devPrivPass" type="password"></label>
+          </div>
+          <label class="field"><span>主机组</span><select id="devGroup" class="select"><option value="">自动创建（按设备类型）</option></select></label>
+          <label class="field"><span>关联模板</span><select id="devTemplate" class="select" multiple size="4" title="按住 Ctrl 可多选，编辑时保持原有模板关联"></select></label>
+          <label class="field full"><span>备注</span><input id="devDescription" type="text" placeholder="可选，例如机房与机柜位置"></label>
+        </div>
+        <!-- 参数来源标注：仅当该设备的 CPU/内存走 SSH/Telnet 命令行采集时显示 -->
+        <div class="cli-source-notice" id="devCliSourceNotice" hidden></div>
+        <p class="modal-note" id="modalNote">提交后会调用 Zabbix API 创建主机；创建成功即可在该主机上关联模板与告警规则。</p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="cancelDeviceModal">取消</button>
+        <button class="btn btn-primary" id="submitDevice">添加到 Zabbix</button>
+      </div>
+    </div>
+  </div>
+  <!-- 设备详情：点击设备名称打开，展示占用率、温度、功率、网络接口状态与吞吐率等 -->
+  <div class="modal-overlay" id="deviceDetailModal" hidden>
+    <div class="modal modal-xl device-detail">
+      <div class="modal-head">
+        <h2 id="deviceDetailTitle">设备详情</h2>
+        <div class="detail-head-actions">
+          <button class="btn btn-ghost" id="reloadDeviceDetail" title="重新拉取该设备的最新数据">刷新</button>
+          <button class="modal-close" id="closeDeviceDetailModal" aria-label="关闭">×</button>
+        </div>
+      </div>
+      <div class="modal-body" id="deviceDetailBody">
+        <div class="empty">加载中…</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="importDeviceModal" hidden>
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h2>批量导入设备</h2>
+        <button class="modal-close" id="closeImportDeviceModal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-note">粘贴 CSV 或选择文件导入。表头可使用中文（<code>主机名,显示名称,IP地址,设备类型,采集方式,端口,主机组,关联模板,描述</code>），也支持英文列名；多个模板用 <code>;</code> 分隔。主机组不存在会自动创建。</p>
+        <div class="template-tip">
+          <svg><use href="#i-download"/></svg>
+          <span>不确定格式？下载标准 CSV 模板，按示例填写后再上传。</span>
+          <button class="btn btn-ghost" id="downloadImportTemplateBtn">下载导入模板</button>
+        </div>
+        <div class="form-grid">
+          <label class="field full"><span>选择 CSV 文件</span><input id="importDeviceFile" type="file" accept=".csv,text/csv"></label>
+          <label class="field full"><span>或直接粘贴 CSV 内容</span><textarea id="importDeviceText" rows="10" spellcheck="false" placeholder="主机名,显示名称,IP地址,设备类型,采集方式,端口,主机组,关联模板,描述"></textarea></label>
+        </div>
+        <div class="import-preview" id="importDevicePreview"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="cancelImportDevice">取消</button>
+        <button class="btn btn-primary" id="submitImportDevice">开始导入</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="importTemplateModal" hidden>
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h2>导入 Zabbix 模板</h2>
+        <button class="modal-close" id="closeImportTemplateModal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-note">支持 Zabbix「导出」功能生成的 XML 文件（以 <code>&lt;zabbix_export&gt;</code> 开头）。导入采用新增/更新模式，不会删除目标环境已有对象。</p>
+        <div class="form-grid">
+          <label class="field full"><span>选择 XML 文件</span><input id="importTemplateFile" type="file" accept=".xml,text/xml,application/xml"></label>
+          <label class="field full"><span>或直接粘贴 XML 内容</span><textarea id="importTemplateText" rows="10" spellcheck="false" placeholder="&lt;zabbix_export&gt;...&lt;/zabbix_export&gt;"></textarea></label>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="cancelImportTemplate">取消</button>
+        <button class="btn btn-primary" id="submitImportTemplate">开始导入</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="linkTemplateModal" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <h2>关联模板到设备</h2>
+        <button class="modal-close" id="closeLinkTemplateModal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="field full"><span>选择设备</span><select id="linkHostSelect" class="select"></select></label>
+          <label class="field full"><span>选择模板</span><select id="linkTemplateSelect" class="select"></select></label>
+        </div>
+        <p class="modal-note" id="linkTemplateNote">关联后，模板的监控项、触发器与图形会自动继承到该设备。</p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="unlinkTemplateBtn">解除关联</button>
+        <button class="btn btn-primary" id="linkTemplateBtn">关联模板</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 告警导出筛选：按主机 / 等级 / 时间范围等条件导出 -->
+  <div class="modal-overlay" id="exportAlertModal" hidden>
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h2>导出告警</h2>
+        <button class="modal-close" id="closeExportAlertModal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="field full"><span>数据范围</span>
+            <select id="expScope" class="select">
+              <option value="current">当前告警（未恢复，与告警页所见一致）</option>
+              <option value="history">历史告警（含已恢复，按发生时间查询）</option>
+            </select>
+          </label>
+          <label class="field full"><span>发生时间</span>
+            <select id="expTimePreset" class="select">
+              <option value="0">不限</option>
+              <option value="1">最近 1 小时</option>
+              <option value="24">最近 24 小时</option>
+              <option value="168">最近 7 天</option>
+              <option value="720">最近 30 天</option>
+            </select>
+          </label>
+          <label class="field"><span>开始时间</span><input id="expFrom" type="datetime-local"></label>
+          <label class="field"><span>结束时间</span><input id="expTo" type="datetime-local"></label>
+          <label class="field full"><span>告警等级（可多选，不选＝全部）</span>
+            <div class="chips" id="expSeverityChips">
+              <button type="button" class="chip" data-severity="5">灾难</button>
+              <button type="button" class="chip" data-severity="4">严重</button>
+              <button type="button" class="chip" data-severity="3">一般严重</button>
+              <button type="button" class="chip" data-severity="2">警告</button>
+              <button type="button" class="chip" data-severity="1">信息</button>
+              <button type="button" class="chip" data-severity="0">未分类</button>
+            </div>
+          </label>
+          <label class="field full"><span>主机（可多选，不选＝全部）</span>
+            <input id="expHostSearch" type="search" class="input" placeholder="输入关键字过滤主机列表">
+            <select id="expHostSelect" class="select" multiple size="8"></select>
+          </label>
+          <label class="field"><span>确认状态</span>
+            <select id="expAck" class="select">
+              <option value="all">全部</option>
+              <option value="unack">仅未确认</option>
+              <option value="acked">仅已确认</option>
+            </select>
+          </label>
+          <label class="field"><span>问题状态</span>
+            <select id="expProblemState" class="select">
+              <option value="all">全部</option>
+              <option value="active">持续中</option>
+              <option value="recovered">已恢复</option>
+            </select>
+          </label>
+          <label class="field full"><span>关键字</span>
+            <input id="expKeyword" type="search" placeholder="匹配告警内容、原文或主机名">
+          </label>
+          <label class="field"><span>排序字段</span>
+            <select id="expSortBy" class="select">
+              <option value="severity">按告警级别</option>
+              <option value="clock">按发生时间</option>
+              <option value="host">按主机名称</option>
+              <option value="name">按告警名称</option>
+              <option value="acknowledged">按确认状态</option>
+            </select>
+          </label>
+          <label class="field"><span>排序方向</span>
+            <select id="expSortDir" class="select">
+              <option value="desc">降序</option>
+              <option value="asc">升序</option>
+            </select>
+          </label>
+        </div>
+        <div class="exp-preview" id="expPreview" hidden></div>
+        <p class="modal-note" id="expNote">历史告警取自 Zabbix 事件记录，受数据保留期限制，超期数据无法查询。</p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="expPreviewBtn">预览条数</button>
+        <button class="btn btn-ghost" id="cancelExportAlertModal">取消</button>
+        <button class="btn btn-primary" id="submitExportAlert">导出 CSV</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 分组管理：设备列表的子功能 -->
+  <div class="modal-overlay" id="groupManageModal" hidden>
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h2>设备分组管理</h2>
+        <button class="modal-close" id="closeGroupManageModal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-note">点击分组名称即可在设备列表中筛选该分组的设备。仅显示已有设备的分组，空分组已隐藏。</p>
+        <div class="toolbar">
+          <div class="toolbar-hint">共 <span id="groupManageCount">0</span> 个分组</div>
+          <div class="toolbar-right">
+            <label class="search"><svg><use href="#i-search"/></svg><input id="groupSearch" type="search" placeholder="搜索分组名称"></label>
+            <button class="btn btn-primary" id="addGroupBtn">＋ 新建分组</button>
+          </div>
+        </div>
+        <div class="panel table-panel">
+          <table class="table">
+            <thead><tr><th>分组名称</th><th class="right">设备数</th><th>包含设备</th><th class="right">操作</th></tr></thead>
+            <tbody id="groupRows"></tbody>
+          </table>
+          <div class="empty" id="groupEmpty" hidden>暂无包含设备的分组</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="groupModal" hidden>
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h2 id="groupModalTitle">新建设备分组</h2>
+        <button class="modal-close" id="closeGroupModal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="field full"><span>分组名称</span><input id="groupNameInput" type="text" maxlength="64" placeholder="例如：兰州分公司"></label>
+        </div>
+        <p class="modal-note" id="groupModalNote">分组用于归类设备，可在添加设备、导入 CSV 时选择。</p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="cancelGroupModal">取消</button>
+        <button class="btn btn-primary" id="submitGroup">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="confirmModal" hidden>
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h2 id="confirmTitle">确认操作</h2>
+        <button class="modal-close" id="closeConfirmModal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body"><p id="confirmText"></p></div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="cancelConfirmModal">取消</button>
+        <button class="btn btn-danger" id="okConfirmModal">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>

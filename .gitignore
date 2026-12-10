@@ -1,0 +1,10 @@
+config/local.json
+node_modules/
+*.log
+deploy/.env
+exports/
+dist/
+
+# 各环境的真实变量文件（含 Zabbix 口令）——只提交 .example 模板
+deploy/envs/*.env
+!deploy/envs/*.env.example

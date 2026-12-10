@@ -1,0 +1,11 @@
+# 可选覆盖：临时把 Zabbix 原生界面暴露到宿主机，用于少量只能在 UI 完成的操作
+# （用户与角色、媒介类型、告警脚本调试、模板可视化编辑等）。
+#
+#   docker compose -f docker-compose.yml -f docker-compose.admin.yml up -d
+#   访问 http://<本机IP>:${ZBX_WEB_PORT:-8081}  （账号见 deploy/.env 中 ZBX_ADMIN_*）
+#   用完后停掉：docker compose -f docker-compose.yml -f docker-compose.admin.yml stop zabbix-web
+#   再恢复为仅内部访问：docker compose up -d zabbix-web
+services:
+  zabbix-web:
+    ports:
+      - "${ZBX_WEB_PORT:-8081}:8080"
