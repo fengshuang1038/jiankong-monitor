@@ -269,6 +269,12 @@ async function handleApi(req, res, pathname) {
     //   并在响应里带上诊断，由使用方决定。
     let addressWarning = '';
     let addressHint = '';
+    // 用户可能填「127.0.0.1/zabbix/api_jsonrpc.php」—— 带了路径所以跳过下面的探测，
+    // 但缺协议前缀会让 fetch('127.0.0.1/...') 直接抛 "Failed to parse URL"。
+    // 先补齐协议再走后续逻辑。
+    if (patch.zabbixUrl && /^[^a-z][^:]*\/api_jsonrpc\.php/i.test(patch.zabbixUrl)) {
+      patch.zabbixUrl = 'http://' + String(patch.zabbixUrl).replace(/^\/+/, '');
+    }
     if (patch.zabbixUrl && !/api_jsonrpc\.php(\?|$)/i.test(patch.zabbixUrl)) {
       const endpoint = require('./lib/zabbix-endpoint');
       const resolved = await endpoint.resolveEndpoint(patch.zabbixUrl, { force: true });
