@@ -172,6 +172,31 @@ function check(name, fn) {
     collectSource.fetchCliSourceIndex = origIndex;
   }
 
+  console.log('\n=== SSH 老算法兼容参数 ===');
+  const baseArgs = term.buildSshArgs({ host: '171.12.95.254', port: 22, username: 'gsgs', sshOptions: '' });
+  const optValues = (list) => {
+    const out = [];
+    for (let i = 0; i < list.length - 1; i++) if (list[i] === '-o') out.push(list[i + 1]);
+    return out;
+  };
+  const baseOpts = optValues(baseArgs);
+  check('默认追加 SHA-1 密钥交换算法（兼容 OpenSSH 10.x 与老设备）', () =>
+    baseOpts.some((o) => o.startsWith('KexAlgorithms=+') && o.includes('diffie-hellman-group-exchange-sha1') && o.includes('diffie-hellman-group14-sha1')));
+  check('默认追加 ssh-rsa 主机密钥与 CBC 加密兼容', () =>
+    baseOpts.some((o) => o.startsWith('HostKeyAlgorithms=+') && o.includes('ssh-rsa')) &&
+    baseOpts.some((o) => o.startsWith('Ciphers=+') && o.includes('aes128-cbc')));
+  check('目标地址与端口正确拼接', () => baseArgs[baseArgs.length - 2] === '22' && baseArgs[baseArgs.length - 1] === 'gsgs@171.12.95.254');
+  const macroArgs = term.buildSshArgs({
+    host: '171.12.95.254', port: 22, username: 'gsgs',
+    sshOptions: 'KexAlgorithms=diffie-hellman-group14-sha1;HostkeyAlgorithms=ssh-rsa;Ciphers=aes128-cbc;MACs=hmac-sha1;bad-option'
+  });
+  const macroOpts = optValues(macroArgs);
+  check('宏显式定义的同名算法选项优先，不与默认兼容项重复', () =>
+    macroOpts.filter((o) => o.toLowerCase().startsWith('kexalgorithms=')).length === 1 &&
+    macroOpts.filter((o) => o.toLowerCase().startsWith('hostkeyalgorithms=')).length === 1 &&
+    macroOpts.filter((o) => o.toLowerCase().startsWith('ciphers=')).length === 1);
+  check('宏里的非法选项被忽略', () => !macroOpts.includes('bad-option'));
+
   console.log(`\n通过 ${pass} 项，失败 ${fail} 项`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('ERR:', e && e.stack ? e.stack : e); process.exit(1); });
