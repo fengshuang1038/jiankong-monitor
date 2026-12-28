@@ -183,8 +183,10 @@ function check(name, fn) {
   check('默认追加 SHA-1 密钥交换算法（兼容 OpenSSH 10.x 与老设备）', () =>
     baseOpts.some((o) => o.startsWith('KexAlgorithms=+') && o.includes('diffie-hellman-group-exchange-sha1') && o.includes('diffie-hellman-group14-sha1')));
   check('默认追加 ssh-rsa 主机密钥与 CBC 加密兼容', () =>
-    baseOpts.some((o) => o.startsWith('HostKeyAlgorithms=+') && o.includes('ssh-rsa')) &&
+    baseOpts.some((o) => o === 'HostKeyAlgorithms=+ssh-rsa') &&
     baseOpts.some((o) => o.startsWith('Ciphers=+') && o.includes('aes128-cbc')));
+  check('不下发 OpenSSH 10.x 已移除的 ssh-dss 主机密钥类型', () =>
+    baseOpts.every((o) => !o.includes('ssh-dss')));
   check('目标地址与端口正确拼接', () => baseArgs[baseArgs.length - 2] === '22' && baseArgs[baseArgs.length - 1] === 'gsgs@171.12.95.254');
   const macroArgs = term.buildSshArgs({
     host: '171.12.95.254', port: 22, username: 'gsgs',
