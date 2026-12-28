@@ -45,6 +45,7 @@ const state = {
   deviceDetailFilter: 'all',
   deviceDetailKeyword: '',
   deviceDetailExpanded: false,
+  newDeviceCli: false,
   // 接口流量曲线面板：{ hostId, name, range, loading, data, error }
   deviceInterfaceChart: null,
   // CLI 交互式终端
@@ -1063,6 +1064,13 @@ function detailSummaryHtml(detail) {
     ).join('')}</div>`;
 }
 
+/** 温度阈值：≥60℃ 关注，≥75℃ 严重 */
+function tempLevel(value) {
+  const v = Number(value);
+  if (!Number.isFinite(v)) return 'muted';
+  return v >= 75 ? 'danger' : v >= 60 ? 'warn' : 'ok';
+}
+
 /** 详情弹窗：硬件传感器（温度 / 功率 / 风扇 / 电压） */
 function detailSensorsHtml(detail) {
   const sensors = detail.sensors || {};
@@ -1077,11 +1085,16 @@ function detailSensorsHtml(detail) {
     </div>`);
   };
 
-  group('温度', sensors.temperature, (s) => `<div class="detail-sensor">
-    <span class="detail-sensor-label">${esc(s.label)}</span>
-    <span class="detail-sensor-value">${esc(s.value)}${esc(s.unit || '')}</span>
-    <span class="detail-sensor-time">${esc(detailTime(s.clock))}</span>
-  </div>`);
+  group('温度', sensors.temperature, (s) => {
+    const level = tempLevel(s.value);
+    const pct = Math.max(0, Math.min(100, (Number(s.value) || 0)));
+    return `<div class="detail-sensor sensor-temp ${level}" title="阈值：≥60℃ 关注，≥75℃ 严重">
+      <span class="detail-sensor-label">${esc(s.label)}</span>
+      <span class="detail-sensor-value detail-${level}">${esc(s.value)}${esc(s.unit || '℃')}</span>
+      <span class="sensor-temp-bar"><i class="${level}" style="width:${pct.toFixed(1)}%"></i></span>
+      <span class="detail-sensor-time" title="${esc(detailTime(s.clock))}">${esc(detailAgo(s.clock))}</span>
+    </div>`;
+  });
 
   group('功率', sensors.power, (s) => `<div class="detail-sensor">
     <span class="detail-sensor-label">${esc(s.label)}</span>
@@ -1095,11 +1108,14 @@ function detailSensorsHtml(detail) {
     <span class="detail-sensor-time">${esc(detailTime(s.clock))}</span>
   </div>`);
 
-  group('风扇', sensors.fan, (s) => `<div class="detail-sensor">
-    <span class="detail-sensor-label">${esc(s.label)}</span>
-    <span class="detail-sensor-value detail-${s.state === 'normal' ? 'ok' : (s.state === 'alarm' ? 'danger' : 'muted')}">${esc(s.text || s.value)}</span>
-    <span class="detail-sensor-time">${esc(detailTime(s.clock))}</span>
-  </div>`);
+  group('风扇', sensors.fan, (s) => {
+    const state = s.state === 'normal' ? 'ok' : (s.state === 'alarm' ? 'danger' : 'muted');
+    return `<div class="detail-sensor sensor-fan ${state}">
+      <span class="detail-sensor-label">${esc(s.label)}</span>
+      <span class="detail-sensor-value detail-${state}"><i class="sensor-state-dot ${state}"></i>${esc(s.text || s.value)}</span>
+      <span class="detail-sensor-time" title="${esc(detailTime(s.clock))}">${esc(detailAgo(s.clock))}</span>
+    </div>`;
+  });
 
   // 带外（IPMI / BMC）硬件指标：电源在位、内存条在位、磁盘在位等
   if (hardware) {
@@ -1121,9 +1137,20 @@ function detailSensorsHtml(detail) {
     }
   }
 
+  const hints = [];
+  if (!(sensors.temperature || []).length) {
+    hints.push('该设备 SNMP 未提供有效温度读数（空槽位上报的 0℃ 已过滤）；如需温度数据可点击右上角「CLI 登录」采集。');
+  }
+  if (!(sensors.fan || []).length) {
+    hints.push('该设备未提供风扇状态采集项。');
+  }
+  if (hints.length && blocks.length) {
+    blocks.push(`<div class="detail-sensor-hint">${hints.map(esc).join('<br>')}</div>`);
+  }
+
   if (!blocks.length) {
     return `<div class="detail-empty-line">暂无温度 / 功率 / 风扇等传感器数据
-      <span class="detail-hint-inline">网络设备的温度来自 SNMP 传感器，带外设备来自 IPMI；没有对应采集项时这里为空。</span>
+      <span class="detail-hint-inline">网络设备的温度来自 SNMP 传感器，带外设备来自 IPMI；也可点击右上角「CLI 登录」手动采集。</span>
     </div>`;
   }
   return blocks.join('');
@@ -1541,10 +1568,10 @@ function renderDeviceDetail() {
   const cliNote = cli
     ? `<div class="detail-note detail-note-cli">该设备的 <b>${esc(cli.metricLabel || 'CPU / 内存')}</b> 由 <b>${esc(cli.channelLabel || '')}</b> 命令行采集
         （${esc(cli.viaLabel || '')}）—— 设备侧不提供对应 SNMP MIB，SNMP 通道仅用于接口与设备基础信息。
-        点击右上角「CLI 登录」可直接登录该设备执行命令。</div>`
+        点击右上角「CLI 登录」可选择 SSH / Telnet 登录设备执行命令。</div>`
     : '';
   const loginBtn = $('cliLoginBtn');
-  if (loginBtn) loginBtn.hidden = !cli;
+  if (loginBtn) loginBtn.hidden = false;
   const usage = `<div class="detail-block">
     <div class="detail-block-title">资源占用率</div>
     <div class="detail-usage-grid">
@@ -1649,17 +1676,55 @@ function cliTerminalAppend(data) {
   screen.scrollTop = screen.scrollHeight;
 }
 
+/** 关闭终端弹窗：立即发送 close 帧并关闭 WebSocket，服务端同步断开设备连接 */
 function closeCliTerminal() {
   const ws = state.cliTerminalWs;
   state.cliTerminalWs = null;
   state.cliTerminalHostId = null;
   state.cliTerminalProtocol = '';
+  state.cliTerminalInfo = null;
   if (ws) {
     try { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'close' })); } catch (_) {}
     try { ws.close(); } catch (_) {}
   }
   const modal = $('cliTerminalModal');
   if (modal) modal.hidden = true;
+}
+
+function renderCliTerminalQuick() {
+  const proto = state.cliTerminalProtocol === 'telnet' ? 'telnet' : 'ssh';
+  const quick = CLI_QUICK_COMMANDS[proto] || [];
+  $('cliTerminalQuick').innerHTML = quick.map(([label, cmd]) =>
+    `<button class="term-quick-btn" data-term-cmd="${esc(cmd)}" title="${esc(cmd)}">${esc(label)}</button>`
+  ).join('');
+  const buttons = typeof document.querySelectorAll === 'function'
+    ? document.querySelectorAll('[data-term-proto]') : [];
+  Array.from(buttons || []).forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.termProto === proto);
+  });
+}
+
+function selectCliProtocol(proto) {
+  state.cliTerminalProtocol = proto === 'telnet' ? 'telnet' : 'ssh';
+  const port = $('termPort');
+  if (port && (!port.value || port.value === '22' || port.value === '23')) {
+    port.value = state.cliTerminalProtocol === 'telnet' ? '23' : '22';
+  }
+  renderCliTerminalQuick();
+  const title = $('cliTerminalTitle');
+  const host = ($('termHost') && $('termHost').value) || state.cliTerminalHostId || '';
+  if (title) title.textContent = `CLI 终端 · ${state.cliTerminalProtocol.toUpperCase()} · ${host}`;
+}
+
+function cliTerminalFormValues() {
+  const proto = state.cliTerminalProtocol === 'telnet' ? 'telnet' : 'ssh';
+  return {
+    protocol: proto,
+    host: String(($('termHost') && $('termHost').value) || '').trim(),
+    port: String(($('termPort') && $('termPort').value) || (proto === 'telnet' ? '23' : '22')).trim(),
+    username: String(($('termUser') && $('termUser').value) || '').trim(),
+    password: String(($('termPass') && $('termPass').value) || '')
+  };
 }
 
 function sendCliCommand(cmd) {
@@ -1674,48 +1739,64 @@ function sendCliCommand(cmd) {
   ws.send(JSON.stringify({ type: 'input', data: text + eol }));
 }
 
-/** 打开设备 CLI 终端（凭据由服务端从 Zabbix 宏读取，前端不可见） */
+/** 打开设备 CLI 终端：所有设备均可用，可选 SSH / Telnet 并手工输入凭据 */
 async function openCliTerminal(hostId) {
   const id = String(hostId || '');
   if (!id) return;
+  closeCliTerminal();
   const modal = $('cliTerminalModal');
   if (modal) modal.hidden = false;
+  state.cliTerminalHostId = id;
   $('cliTerminalTitle').textContent = 'CLI 终端 · 连接中…';
   $('cliTerminalScreen').textContent = '';
   $('cliTerminalInfo').textContent = '正在读取设备 CLI 登录配置…';
   $('cliTerminalQuick').innerHTML = '';
   cliTerminalStatus('连接中…', 'warn');
+  $('termPass').value = '';
 
   let info;
   try {
     info = await api(`/api/hosts/terminal-info?hostid=${encodeURIComponent(id)}`);
   } catch (err) {
     cliTerminalStatus('配置读取失败', 'err');
+    $('cliTerminalInfo').textContent = err.message;
     cliTerminalAppend(`\n[错误] ${err.message}\n`);
     return;
   }
   if (!info || !info.available) {
-    const reason = (info && info.reason) || '该设备未配置 SSH / Telnet 登录';
+    const reason = (info && info.reason) || '该设备没有可登录的 IP 地址';
     cliTerminalStatus('不可登录', 'err');
     $('cliTerminalInfo').textContent = reason;
     cliTerminalAppend(`\n[提示] ${reason}\n`);
     return;
   }
-  connectCliTerminal(id, info);
+  state.cliTerminalInfo = info;
+  const detailHost = (state.deviceDetail && state.deviceDetail.host) || {};
+  const cliSrc = detailHost.cliSource || {};
+  const proto = cliSrc.channel || info.protocol || 'ssh';
+  $('termHost').value = info.host || detailHost.ip || '';
+  $('termUser').value = info.username || '';
+  selectCliProtocol(proto);
+  $('termPort').value = info.port || (proto === 'telnet' ? '23' : '22');
+  $('cliTerminalInfo').textContent = info.ready
+    ? `${proto.toUpperCase()} ${info.host}:${info.port} · 用户 ${info.username || '—'}（宏凭据已配置，口令留空即使用；可切换协议或手工填写）`
+    : `${proto.toUpperCase()} ${info.host}:${info.port} · 未配置 CLI 登录宏，请填写用户名与口令后点击「连接」`;
+  // 已有宏凭据时自动登录；无凭据时等待用户填写后点「连接」
+  if (info.ready) connectCliTerminal(id, cliTerminalFormValues());
+  else cliTerminalStatus('待连接', 'warn');
 }
 
-function connectCliTerminal(hostId, info) {
+function connectCliTerminal(hostId, values) {
+  const id = String(hostId || state.cliTerminalHostId || '');
+  if (!id) return;
   if (state.cliTerminalWs) closeCliTerminal();
-  const target = info || { protocol: 'ssh', host: '', port: 22, username: '' };
-  const protoLabel = String(target.protocol || 'ssh').toUpperCase();
-  state.cliTerminalHostId = String(hostId);
-  state.cliTerminalProtocol = target.protocol;
-  $('cliTerminalTitle').textContent = `CLI 终端 · ${protoLabel} · ${target.host || hostId}`;
-  $('cliTerminalInfo').textContent = `${protoLabel} ${target.host}:${target.port} · 用户 ${target.username || '—'}（登录凭据由 Zabbix 主机宏提供，仅在服务端使用）`;
-  const quick = CLI_QUICK_COMMANDS[target.protocol] || [];
-  $('cliTerminalQuick').innerHTML = quick.map(([label, cmd]) =>
-    `<button class="term-quick-btn" data-term-cmd="${esc(cmd)}" title="${esc(cmd)}">${esc(label)}</button>`
-  ).join('');
+  state.cliTerminalHostId = id;
+  const v = values || cliTerminalFormValues();
+  state.cliTerminalProtocol = v.protocol === 'telnet' ? 'telnet' : 'ssh';
+  const protoLabel = state.cliTerminalProtocol.toUpperCase();
+  $('cliTerminalTitle').textContent = `CLI 终端 · ${protoLabel} · ${v.host || id}`;
+  $('cliTerminalInfo').textContent = `${protoLabel} ${v.host}:${v.port} · 用户 ${v.username || '—'}${v.password ? '（本次会话手工凭据）' : '（口令留空时使用 Zabbix 宏凭据）'}`;
+  renderCliTerminalQuick();
   $('cliTerminalScreen').textContent = '';
   cliTerminalStatus('连接中…', 'warn');
 
@@ -1730,7 +1811,7 @@ function connectCliTerminal(hostId, info) {
   }
   state.cliTerminalWs = ws;
   ws.addEventListener('open', () => {
-    ws.send(JSON.stringify({ type: 'open', hostid: String(hostId) }));
+    ws.send(JSON.stringify({ type: 'open', hostid: id, ...v }));
   });
   ws.addEventListener('message', (event) => {
     let msg;
@@ -1751,7 +1832,7 @@ function connectCliTerminal(hostId, info) {
   });
   ws.addEventListener('error', () => {
     cliTerminalStatus('连接失败', 'err');
-    cliTerminalAppend('\n[错误] 无法连接设备，请检查网络、端口与 Zabbix 主机宏中的登录凭据。\n');
+    cliTerminalAppend('\n[错误] 无法连接设备，请检查协议、端口、用户名与口令。\n');
   });
   setTimeout(() => {
     const input = $('cliTerminalInput');
@@ -2775,6 +2856,17 @@ async function openDeviceModal(device) {
   $('devDescription').value = device ? (device.description || '') : '';
   // SNMP 版本回填实际值
   $('devSnmpVersion').value = device && device.snmpVersion ? String(device.snmpVersion) : '2';
+  // 新增设备默认走 SNMP；探测失败后才提示改用 CLI 登录采集
+  state.newDeviceCli = false;
+  $('snmpProbeResult').hidden = true;
+  $('snmpProbeResult').innerHTML = '';
+  $('cliCollectFields').hidden = true;
+  $('cliProto').value = 'ssh';
+  $('cliPort').value = '22';
+  $('cliUser').value = '';
+  $('cliPass').value = '';
+  $('testSnmpBtn').disabled = false;
+  $('testSnmpBtn').textContent = '检测 SNMP 采集';
   syncDeviceMode(false);
   // 参数来源标注：这批设备的 CPU/内存是走 SSH/Telnet 命令行采的，
   // 编辑弹窗里「采集方式」显示的 SNMP 只是接口通道，必须提示清楚两者不是一回事
@@ -2809,6 +2901,64 @@ function closeDeviceModal() {
   state.editingDeviceId = null;
 }
 
+/** 新增设备：先探测 SNMP 是否可用，失败时给出 CLI 登录采集入口 */
+async function probeNewDeviceSnmp() {
+  const resultBox = $('snmpProbeResult');
+  const btn = $('testSnmpBtn');
+  const ip = String($('devIp').value || '').trim();
+  if (!ip) { toast('请先填写设备 IP 地址', true); return; }
+  resultBox.hidden = false;
+  resultBox.innerHTML = '<div class="probe-loading">正在通过 SNMP 读取设备 sysName / sysDescr / 接口数…</div>';
+  btn.disabled = true;
+  btn.textContent = '检测中…';
+  try {
+    const result = await postJson('/api/hosts/snmp-probe', {
+      ip,
+      port: $('devPort').value.trim(),
+      snmpVersion: $('devSnmpVersion').value,
+      community: $('devCommunity').value.trim(),
+      securityName: $('devSecurityName').value.trim(),
+      securityLevel: $('devSecurityLevel').value,
+      authProtocol: $('devAuthProtocol').value,
+      authPassphrase: $('devAuthPass').value,
+      privProtocol: $('devPrivProtocol').value,
+      privPassphrase: $('devPrivPass').value
+    });
+    if (result.ok) {
+      state.newDeviceCli = false;
+      $('cliCollectFields').hidden = true;
+      const bits = [];
+      if (result.sysName) bits.push(`系统名 <b>${esc(result.sysName)}</b>`);
+      if (result.interfaces) bits.push(`<b>${esc(result.interfaces)}</b> 个接口`);
+      if (result.uptime) bits.push(`运行时间 <b>${esc(result.uptime)}</b>`);
+      resultBox.innerHTML = `<div class="probe-ok">SNMP 采集正常${bits.length ? ' · ' + bits.join(' · ') : ''}</div>`
+        + (result.sysDescr ? `<div class="probe-desc">${esc(result.sysDescr.slice(0, 220))}</div>` : '');
+    } else {
+      resultBox.innerHTML = `<div class="probe-fail">${esc(result.error || 'SNMP 未获取到数据')}</div>
+        <div class="probe-hint">${esc(result.hint || '可改用 CLI 登录采集：选择 SSH 或 Telnet 并填写登录凭据。')}</div>
+        <button class="btn btn-primary probe-cli-btn" id="useCliCollectBtn" type="button">改用 CLI 登录采集</button>`;
+    }
+  } catch (err) {
+    resultBox.innerHTML = `<div class="probe-fail">SNMP 探测失败：${esc(err.message)}</div>
+      <div class="probe-hint">可改用 CLI 登录采集：选择 SSH 或 Telnet 并填写登录凭据。</div>
+      <button class="btn btn-primary probe-cli-btn" id="useCliCollectBtn" type="button">改用 CLI 登录采集</button>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '检测 SNMP 采集';
+  }
+}
+
+/** 切换到 CLI 登录采集模式（创建后写入 Zabbix CLI 宏并关联 CLI 模板） */
+function enableCliCollect() {
+  state.newDeviceCli = true;
+  $('cliCollectFields').hidden = false;
+  const proto = $('cliProto').value || 'ssh';
+  if (!$('cliPort').value || $('cliPort').value === '22' || $('cliPort').value === '23') {
+    $('cliPort').value = proto === 'telnet' ? '23' : '22';
+  }
+  if (typeof $('cliUser').focus === 'function') $('cliUser').focus();
+}
+
 async function submitDevice() {
   const mode = $('devMode').value;
   const payload = {
@@ -2830,6 +2980,25 @@ async function submitDevice() {
     templateIds: Array.from($('devTemplate').selectedOptions || []).map((o) => o.value).filter(Boolean),
     description: $('devDescription').value.trim()
   };
+  if (state.newDeviceCli) {
+    const cliUser = $('cliUser').value.trim();
+    const cliPass = $('cliPass').value;
+    if (!cliUser || !cliPass) {
+      toast('使用 CLI 登录采集时，请填写登录用户名与口令', true);
+      return;
+    }
+    const proto = $('cliProto').value === 'telnet' ? 'telnet' : 'ssh';
+    payload.macros = [
+      { macro: '{$CLI.HOST}', value: payload.ip },
+      { macro: '{$CLI.PORT}', value: $('cliPort').value.trim() || (proto === 'telnet' ? '23' : '22') },
+      { macro: '{$CLI.USER}', value: cliUser },
+      { macro: '{$CLI.PASS}', value: cliPass },
+      { macro: '{$CLI.PROTO}', value: proto }
+    ];
+    const tplName = proto === 'telnet' ? 'CLI 参数采集（Telnet）' : 'CLI 参数采集（SSH）';
+    const tpl = (state.meta.templates || []).find((t) => t.name === tplName);
+    if (tpl && !payload.templateIds.includes(String(tpl.id))) payload.templateIds.push(String(tpl.id));
+  }
   const editing = Boolean(state.editingDeviceId);
   if (editing) payload.hostid = state.editingDeviceId;
   const button = $('submitDevice');
@@ -3755,6 +3924,14 @@ function bindEvents() {
   });
   // 切换采集方式 → 端口跟着换成该方式的默认端口
   $('devMode').addEventListener('change', () => syncDeviceMode(true));
+  $('testSnmpBtn').addEventListener('click', probeNewDeviceSnmp);
+  $('snmpProbeResult').addEventListener('click', (event) => {
+    if (event.target.closest && event.target.closest('#useCliCollectBtn')) enableCliCollect();
+  });
+  $('cliProto').addEventListener('change', () => {
+    const proto = $('cliProto').value === 'telnet' ? 'telnet' : 'ssh';
+    $('cliPort').value = proto === 'telnet' ? '23' : '22';
+  });
   // SNMP 版本变化只影响字段显隐，不动端口
   $('devSnmpVersion').addEventListener('change', () => syncDeviceMode(false));
   $('submitDevice').addEventListener('click', submitDevice);
@@ -3771,9 +3948,17 @@ function bindEvents() {
   });
   $('cliTerminalReconnect').addEventListener('click', () => {
     if (!state.cliTerminalHostId) return;
-    closeCliTerminal();
-    openCliTerminal(state.cliTerminalHostId);
+    connectCliTerminal(state.cliTerminalHostId, cliTerminalFormValues());
   });
+  $('cliTerminalConnectBtn').addEventListener('click', () => {
+    if (!state.cliTerminalHostId) return;
+    connectCliTerminal(state.cliTerminalHostId, cliTerminalFormValues());
+  });
+  $('cliTerminalConnect').addEventListener('click', (event) => {
+    const btn = event.target.closest && event.target.closest('[data-term-proto]');
+    if (btn) selectCliProtocol(btn.dataset.termProto);
+  });
+  window.addEventListener('beforeunload', closeCliTerminal);
   $('cliTerminalForm').addEventListener('submit', (event) => {
     event.preventDefault();
     const input = $('cliTerminalInput');

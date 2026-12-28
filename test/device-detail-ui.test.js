@@ -241,7 +241,7 @@ const sandbox = {
 const ctx = vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(APP, 'utf8'), ctx, { filename: 'app.js' });
 
-const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevices, loadInterfaceChart, formatBps, formatBytes, formatUptime, cliTerminalAppend, cliTerminalStatus, sendCliCommand, closeCliTerminal, state })', ctx);
+const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevices, loadInterfaceChart, formatBps, formatBytes, formatUptime, cliTerminalAppend, cliTerminalStatus, sendCliCommand, closeCliTerminal, openDeviceModal, enableCliCollect, state })', ctx);
 
 (async () => {
   console.log('=== 设备列表里的名称是详情入口 ===');
@@ -439,7 +439,9 @@ const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevi
   check('有 CLI 采集来源的设备应显示登录按钮', () => getEl('cliLoginBtn').hidden === false);
   api.state.deviceDetail.host.cliSource = null;
   api.renderDeviceDetail();
-  check('无 CLI 采集来源的设备应隐藏登录按钮', () => getEl('cliLoginBtn').hidden === true);
+  check('无 CLI 采集来源的设备也应显示登录按钮', () => getEl('cliLoginBtn').hidden === false);
+  has(page, 'data-term-proto="ssh"', '终端应提供 SSH 协议选择');
+  has(page, 'data-term-proto="telnet"', '终端应提供 Telnet 协议选择');
 
   api.cliTerminalAppend('\x1b[32mUsername: raisecom\x1b[0m\r\n<b>ok</b>');
   eq(getEl('cliTerminalScreen').textContent, 'Username: raisecom\n<b>ok</b>', '终端输出应去除 ANSI 且按纯文本渲染');
@@ -455,6 +457,19 @@ const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevi
   eq(sent[1].data, 'display cpu\r', 'SSH 命令应以 CR 结尾');
   api.closeCliTerminal();
   check('关闭终端应清理会话', () => api.state.cliTerminalWs === null && getEl('cliTerminalModal').hidden === true);
+
+  console.log('\n=== 新增设备：SNMP 优先与 CLI 兜底 ===');
+  has(page, 'id="testSnmpBtn"', '新增设备弹窗应有 SNMP 检测按钮');
+  has(page, 'id="snmpProbeResult"', '应有 SNMP 探测结果面板');
+  has(page, 'id="cliCollectFields"', '应有 CLI 登录采集字段区');
+  has(page, 'id="cliProto"', 'CLI 采集应可选协议');
+  await api.openDeviceModal();
+  eq(getEl('devMode').value, 'snmp', '新增设备默认采集方式为 SNMP');
+  check('新增设备默认隐藏 CLI 采集字段', () => getEl('cliCollectFields').hidden === true && api.state.newDeviceCli === false);
+  getEl('cliProto').value = 'telnet';
+  api.enableCliCollect();
+  check('SNMP 获取不到后可切换到 CLI 登录采集', () => getEl('cliCollectFields').hidden === false && api.state.newDeviceCli === true);
+  eq(getEl('cliPort').value, '23', '切换 Telnet 后默认端口应为 23');
 
   console.log(`\n通过 ${pass} 项，失败 ${fail} 项`);
   if (fail) process.exit(1);

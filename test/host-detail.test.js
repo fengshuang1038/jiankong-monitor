@@ -281,6 +281,25 @@ check('从未采集成功的传感器不展示', () => {
   ]);
   return s.temperature.length === 0;
 });
+check('空槽位上报的 0℃ 温度被过滤', () => {
+  const s = hd.extractSensors([
+    item('sensor.temp.value[hwEntityTemperature.16842752]', 0, { name: 'MPU slot 1: Temperature', units: '°C' }),
+    item('sensor.temp.value[hwEntityTemperature.16908288]', 0, { name: 'MPU slot 2: Temperature', units: '°C' })
+  ]);
+  return s.temperature.length === 0;
+});
+check('同名风扇按 OID 区分，多台物理风扇不再合并', () => {
+  const s = hd.extractSensors([
+    item('sensor.fan.status[hwEntityFanState.12.1]', 1, { name: '#12: Fan status' }),
+    item('sensor.fan.status[hwEntityFanState.12.2]', 1, { name: '#12: Fan status' }),
+    item('sensor.fan.status[hwEntityFanState.12.3]', 2, { name: '#12: Fan status' })
+  ]);
+  return s.fan.length === 3
+    && s.fan[0].label === '风扇 12-1'
+    && s.fan[1].label === '风扇 12-2'
+    && s.fan[2].label === '风扇 12-3'
+    && s.fan[2].state === 'alarm';
+});
 
 /* ------------------------------------------------------------------ */
 /* 存储分区                                                            */

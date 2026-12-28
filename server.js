@@ -15,6 +15,7 @@ const serverConf = require('./lib/server-conf');
 const ops = require('./lib/ops');
 const publicUrl = require('./lib/public-url');
 const cliTerminal = require('./lib/cli-terminal');
+const snmpProbe = require('./lib/snmp-probe');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MIME = {
@@ -512,6 +513,7 @@ async function handleApi(req, res, pathname) {
 
   const writeEndpoints = [
     '/api/hosts/create',
+    '/api/hosts/snmp-probe',
     '/api/hosts/delete',
     '/api/hosts/import',
     '/api/hosts/templates',
@@ -533,6 +535,9 @@ async function handleApi(req, res, pathname) {
     };
     try {
       const payload = await readBody(req, bodyLimits[pathname]);
+      if (pathname === '/api/hosts/snmp-probe') {
+        return sendJson(res, 200, await snmpProbe.probeSnmp(payload));
+      }
       if (pathname === '/api/hosts/create') {
         return sendJson(res, 200, await zabbix.createHost(payload));
       }

@@ -356,6 +356,21 @@
           <label class="field"><span>主机组</span><select id="devGroup" class="select"><option value="">自动创建（按设备类型）</option></select></label>
           <label class="field"><span>关联模板</span><select id="devTemplate" class="select" multiple size="4" title="按住 Ctrl 可多选，编辑时保持原有模板关联"></select></label>
           <label class="field full"><span>备注</span><input id="devDescription" type="text" placeholder="可选，例如机房与机柜位置"></label>
+          <div class="field full snmp-probe-row" id="snmpProbeRow">
+            <button class="btn btn-ghost" id="testSnmpBtn" type="button">检测 SNMP 采集</button>
+            <span class="probe-hint">优先通过 SNMP 读取设备基础信息；获取不到时可改用 CLI 登录采集</span>
+          </div>
+          <div class="snmp-probe-result full" id="snmpProbeResult" hidden></div>
+          <div class="cli-collect-fields full" id="cliCollectFields" hidden>
+            <div class="editor-title">CLI 登录采集（SSH / Telnet）</div>
+            <div class="form-grid">
+              <label class="field"><span>登录协议</span><select id="cliProto" class="select"><option value="ssh">SSH</option><option value="telnet">Telnet</option></select></label>
+              <label class="field"><span>CLI 端口</span><input id="cliPort" type="text" value="22"></label>
+              <label class="field"><span>登录用户名</span><input id="cliUser" type="text" autocomplete="off" placeholder="设备登录用户名"></label>
+              <label class="field"><span>登录口令</span><input id="cliPass" type="password" autocomplete="off" placeholder="设备登录口令"></label>
+            </div>
+            <div class="detail-hint-inline">创建后会把 {$CLI.HOST}/{$CLI.PORT}/{$CLI.USER}/{$CLI.PASS}/{$CLI.PROTO} 写入 Zabbix 主机宏，并自动关联对应 CLI 采集模板；创建完成后可在设备详情右上角「CLI 登录」直接测试连接。</div>
+          </div>
         </div>
         <!-- 参数来源标注：仅当该设备的 CPU/内存走 SSH/Telnet 命令行采集时显示 -->
         <div class="cli-source-notice" id="devCliSourceNotice" hidden></div>
@@ -396,6 +411,17 @@
         </div>
       </div>
       <div class="modal-body term-body">
+        <div class="term-connect-bar" id="cliTerminalConnect">
+          <div class="term-proto" role="group" aria-label="选择登录协议">
+            <button type="button" class="term-proto-btn active" data-term-proto="ssh">SSH</button>
+            <button type="button" class="term-proto-btn" data-term-proto="telnet">Telnet</button>
+          </div>
+          <label class="term-field"><span>地址</span><input id="termHost" type="text" autocomplete="off" spellcheck="false"></label>
+          <label class="term-field term-port"><span>端口</span><input id="termPort" type="text" inputmode="numeric" autocomplete="off"></label>
+          <label class="term-field"><span>用户名</span><input id="termUser" type="text" autocomplete="off" spellcheck="false"></label>
+          <label class="term-field"><span>口令</span><input id="termPass" type="password" autocomplete="off" placeholder="留空使用宏凭据"></label>
+          <button class="btn btn-primary" id="cliTerminalConnectBtn" type="button">连接</button>
+        </div>
         <div class="term-info" id="cliTerminalInfo"></div>
         <div class="term-quick" id="cliTerminalQuick"></div>
         <div class="term-screen" id="cliTerminalScreen" tabindex="0" aria-label="终端输出"></div>

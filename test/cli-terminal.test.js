@@ -147,9 +147,21 @@ function check(name, fn) {
       pub.available && pub.protocol === 'telnet' && pub.port === 23 && pub.username === 'raisecom' && pub.ready === true);
 
     collectSource.fetchCliSourceIndex = async () => new Map();
-    zabbix.call = async () => [{ hostid: '10813', host: 'glyqez', macros: [], interfaces: [], parentTemplates: [] }];
-    const none = await term.resolveCliTarget('10813');
-    check('无 CLI 通道的设备返回不可用及原因', () => !none.available && none.reason.includes('未配置'));
+    zabbix.call = async () => [{ hostid: '10813', host: 'glyqez', macros: [], interfaces: [{ ip: '10.0.0.5', type: '1' }], parentTemplates: [] }];
+    const manual = await term.resolveCliTarget('10813');
+    check('无 CLI 宏的设备也可基于自身 IP 登录', () =>
+      manual.available && manual.protocol === 'ssh' && manual.host === '10.0.0.5' && !manual.ready);
+    const overridden = term.applyOverrides({ ...manual, allowedHosts: manual.allowedHosts }, {
+      protocol: 'telnet', host: '10.0.0.5', port: '23', username: 'admin', password: 'pwd'
+    });
+    check('可手工选择 Telnet 并填写凭据', () =>
+      overridden.protocol === 'telnet' && overridden.port === 23 && overridden.username === 'admin' && overridden.password === 'pwd');
+    check('拒绝连接非该设备自身的地址', () => {
+      assert.throws(() => term.applyOverrides({ ...manual, allowedHosts: manual.allowedHosts }, { host: '169.254.169.254' }), /不是该设备允许的地址/);
+    });
+    check('缺少凭据时拒绝发起连接', () => {
+      assert.throws(() => term.applyOverrides({ ...manual, allowedHosts: manual.allowedHosts }, {}), /请填写登录用户名与口令/);
+    });
   } finally {
     zabbix.call = origCall;
     collectSource.fetchCliSourceIndex = origIndex;

@@ -640,6 +640,26 @@ body.resizing, body.resizing * { cursor: ns-resize !important; user-select: none
 .cli-source-title { font-size: 12px; font-weight: 600; color: #0f766e; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .cli-source-detail { margin-top: 6px; font-size: 11px; line-height: 1.65; color: #4a6b63; }
 
+/* 新增设备：SNMP 优先探测与 CLI 登录采集兜底 */
+.snmp-probe-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.probe-hint { font-size: 11px; color: var(--text-light); }
+.snmp-probe-result {
+  padding: 10px 12px; border-radius: 8px; font-size: 12px; line-height: 1.65;
+  border: 1px solid var(--border); background: #f8fafc;
+}
+.snmp-probe-result.probe-ok { } /* 保留独立类名便于测试与扩展 */
+.probe-loading { color: var(--text-sub); }
+.probe-ok { color: var(--ok); font-weight: 600; }
+.probe-desc { margin-top: 4px; color: var(--text-light); font-size: 11px; word-break: break-all; }
+.probe-fail { color: var(--danger); font-weight: 600; }
+.snmp-probe-result .probe-hint { display: block; margin-top: 4px; color: var(--text-sub); }
+.probe-cli-btn { margin-top: 8px; }
+.cli-collect-fields {
+  padding: 11px 12px; border-radius: 8px;
+  border: 1px solid #c3e8dd; background: #f0fdf9;
+}
+.cli-collect-fields .editor-title { color: #0f766e; }
+
 /* 资源占用率 */
 .detail-usage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px 22px; }
 .detail-usage { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
@@ -652,8 +672,25 @@ body.resizing, body.resizing * { cursor: ns-resize !important; user-select: none
   padding: 9px 11px; border-radius: 8px; background: #f7f9fc; border: 1px solid #eef1f6;
 }
 .detail-sensor-label { font-size: 11px; color: var(--text-light); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.detail-sensor-value { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.detail-sensor-value { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 5px; }
 .detail-sensor-time { font-size: 10px; color: var(--text-light); font-variant-numeric: tabular-nums; }
+.sensor-temp-bar {
+  height: 4px; border-radius: 3px; background: #e8edf5; overflow: hidden; margin-top: 2px;
+}
+.sensor-temp-bar i { display: block; height: 100%; border-radius: 3px; }
+.sensor-temp-bar i.ok { background: var(--ok); }
+.sensor-temp-bar i.warn { background: var(--warn); }
+.sensor-temp-bar i.danger { background: var(--danger); }
+.sensor-state-dot {
+  width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none;
+  background: currentColor;
+}
+.sensor-state-dot.ok { box-shadow: 0 0 0 2px rgba(15, 157, 88, .14); }
+.sensor-state-dot.danger { box-shadow: 0 0 0 2px rgba(220, 38, 38, .14); }
+.detail-sensor-hint {
+  padding: 8px 10px; border-radius: 7px; background: #f8fafc;
+  border: 1px dashed var(--border); color: var(--text-light); font-size: 11px; line-height: 1.7;
+}
 
 /* 接口 / 分区表格：仅横向滚动，纵向交给弹窗 body */
 .detail-table-wrap {
@@ -829,6 +866,25 @@ body.resizing, body.resizing * { cursor: ns-resize !important; user-select: none
 .term-status.warn { background: var(--warn-soft); color: var(--warn); }
 .term-status.err { background: var(--danger-soft); color: var(--danger); }
 .term-status.muted { color: var(--text-light); }
+.term-connect-bar {
+  display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap;
+  padding: 9px 10px; border-radius: 8px; background: #f8fafc; border: 1px solid var(--border);
+}
+.term-proto { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; flex: none; align-self: stretch; }
+.term-proto-btn {
+  border: 0; background: var(--surface); padding: 0 12px; height: 32px;
+  font-size: 12px; font-weight: 600; color: var(--text-sub);
+}
+.term-proto-btn.active { background: var(--primary); color: #fff; }
+.term-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.term-field span { font-size: 10px; color: var(--text-light); }
+.term-field input {
+  width: 100%; height: 30px; padding: 4px 8px; border: 1px solid var(--border);
+  border-radius: 6px; outline: 0; font-size: 12px; background: var(--surface);
+}
+.term-field input:focus { border-color: var(--primary); }
+.term-field.term-port { flex: 0 0 68px; }
+.term-connect-bar .btn { height: 30px; padding: 4px 14px; font-size: 12px; flex: none; }
 .term-info {
   padding: 8px 11px; border-radius: 7px; background: #f8fafc;
   border: 1px solid var(--border); font-size: 11px; color: var(--text-sub);
