@@ -113,8 +113,11 @@ function check(name, fn) {
   const origCall = zabbix.call;
   const origIndex = collectSource.fetchCliSourceIndex;
   try {
+    let hostGetParams = null;
     zabbix.call = async (method, params) => {
-      if (method === 'host.get') return [{
+      if (method === 'host.get') {
+        hostGetParams = params;
+        return [{
         hostid: '10808', host: 'cxsyz', name: '成县输油站', interfaces: [],
         macros: [
           { macro: '{$CLI.HOST}', value: '171.12.76.254' },
@@ -123,7 +126,8 @@ function check(name, fn) {
           { macro: '{$CLI.PASS}', value: 'TOP_SECRET_PASSWORD' }
         ],
         parentTemplates: [{ templateid: '10893', host: 'CLI_PARAM_TPL_TELNET' }]
-      }];
+        }];
+      }
       if (method === 'template.get') return [{
         templateid: '10893',
         macros: [
@@ -137,6 +141,7 @@ function check(name, fn) {
     collectSource.fetchCliSourceIndex = async () => new Map([['10808', { channel: 'telnet' }]]);
 
     const target = await term.resolveCliTarget('10808');
+    check('host.get 必须显式请求 selectInterfaces', () => Boolean(hostGetParams && hostGetParams.selectInterfaces));
     check('主机级宏覆盖模板默认端口与协议', () =>
       target.available && target.protocol === 'telnet' && target.port === 23 && target.host === '171.12.76.254');
     check('口令仅存在于内部 target 对象', () => target.password === 'TOP_SECRET_PASSWORD');

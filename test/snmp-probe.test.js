@@ -25,9 +25,10 @@ function check(name, fn) {
   console.log('=== SNMP 探测参数与解析 ===');
 
   check('IPv4 校验', () => probe.isValidIpv4('171.12.29.254') && !probe.isValidIpv4('999.1.1.1') && !probe.isValidIpv4('abc'));
-  check('v2c 参数包含团体名与端口', () => {
+  check('v2c 参数包含团体名与 HOST:PORT（net-snmp 5.9+ 弃用 -p）', () => {
     const args = probe.buildArgs({ ip: '10.0.0.1', port: '161', snmpVersion: '2', community: 'public200' });
-    return args.includes('-v') && args.includes('2c') && args.includes('-c') && args.includes('public200') && args.includes('161');
+    return args.includes('-v') && args.includes('2c') && args.includes('-c') && args.includes('public200')
+      && args.includes('10.0.0.1:161') && !args.includes('-p');
   });
   check('v3 参数按安全级别展开', () => {
     const args = probe.buildArgs({
