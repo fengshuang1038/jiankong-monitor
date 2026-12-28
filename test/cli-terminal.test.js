@@ -98,6 +98,7 @@ function check(name, fn) {
     const r3 = term.parseTelnetChunk(Buffer.from('Switch#'), state, 'raisecom', 'secret');
     assert.strictEqual(r3.text, 'Switch#');
     assert.strictEqual(r3.replies.length, 0);
+    assert.strictEqual(r3.loginDone, false, '登录成功事件只应触发一次');
   });
 
   check('子协商 IAC SB ... IAC SE 被忽略', () => {
