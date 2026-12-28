@@ -194,6 +194,21 @@ const DETAIL = {
   updatedAt: 1796777000000
 };
 
+const HISTORY = {
+  hostid: '2001', name: 'GigabitEthernet0/0/1', range: '24h', label: '24 小时', source: 'history',
+  from: 1796690600, to: 1796777000, speedBps: 1000000000,
+  points: [
+    { t: 1796690600, in: 100000000, out: 60000000 },
+    { t: 1796733800, in: 300000000, out: 180000000 },
+    { t: 1796777000, in: 200000000, out: 90000000 }
+  ],
+  stats: {
+    inNow: 200000000, outNow: 90000000, inMax: 300000000, outMax: 180000000,
+    inAvg: 200000000, outAvg: 110000000, inUtilMax: 30, outUtilMax: 18
+  },
+  updatedAt: 1796777000000
+};
+
 const sandbox = {
   console,
   setTimeout,
@@ -209,6 +224,7 @@ const sandbox = {
     const p = String(url);
     let payload = {};
     if (p.includes('/api/hosts/detail')) payload = DETAIL;
+    else if (p.includes('/api/hosts/interface-history')) payload = HISTORY;
     else if (p.includes('/api/hosts/metrics')) payload = { metrics: {}, updatedAt: Date.now() };
     else if (p.includes('/api/hosts')) payload = DEVICES;
     else if (p.includes('/api/overview')) payload = { total: 1, byType: {}, status: {}, severity: {}, alerts: [], recentAlerts: [] };
@@ -225,7 +241,7 @@ const sandbox = {
 const ctx = vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(APP, 'utf8'), ctx, { filename: 'app.js' });
 
-const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevices, formatBps, formatBytes, formatUptime, state })', ctx);
+const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevices, loadInterfaceChart, formatBps, formatBytes, formatUptime, state })', ctx);
 
 (async () => {
   console.log('=== 设备列表里的名称是详情入口 ===');
@@ -311,6 +327,32 @@ const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevi
   api.state.deviceDetailExpanded = true;
   api.renderDeviceDetail();
   has(getEl('deviceDetailBody').innerHTML, 'GigabitEthernet0/0/21', '展开后应显示剩余接口');
+
+  console.log('\n=== 接口流量 / 带宽占比 / 双工 / 曲线 ===');
+
+  api.state.deviceDetail = DETAIL;
+  api.state.deviceDetailFilter = 'all';
+  api.renderDeviceDetail();
+  const ifHtml = getEl('deviceDetailBody').innerHTML;
+  has(ifHtml, '入向流量 / 带宽占比', '表头应有入向流量与带宽占比');
+  has(ifHtml, '出向流量 / 带宽占比', '表头应有出向流量与带宽占比');
+  has(ifHtml, '双工', '表头应有双工列');
+  has(ifHtml, '全双工', '已上报双工的接口显示全双工');
+  has(ifHtml, 'data-if-chart="GigabitEthernet0/0/1"', '每个接口应有流量曲线入口');
+  has(ifHtml, '81.2%', '入向带宽占比按 812M/1G 显示 81.2%');
+  has(ifHtml, '64%', '出向带宽占比按 640M/1G 显示 64%');
+
+  await api.loadInterfaceChart('GigabitEthernet0/0/1', '24h');
+  const chartHtml = getEl('deviceDetailBody').innerHTML;
+  has(chartHtml, 'if-chart-panel', '应渲染流量曲线面板');
+  has(chartHtml, '流量曲线', '面板标题应为流量曲线');
+  has(chartHtml, 'if-chart-svg', '应渲染 SVG 曲线');
+  has(chartHtml, '当前入向', '应有当前入向统计');
+  has(chartHtml, '峰值出向', '应有峰值出向统计');
+  has(chartHtml, '占带宽 30%', '峰值入向占比按 300M/1G 显示 30%');
+  has(chartHtml, 'data-if-range="7d"', '应有 7 天范围切换');
+  has(chartHtml, 'data-if-close', '应有关闭曲线按钮');
+  check('曲线 SVG 应包含两条流量折线', () => (chartHtml.match(/<path /g) || []).length >= 2);
 
   console.log('\n=== 空态 ===');
 

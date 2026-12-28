@@ -628,6 +628,59 @@ body.resizing, body.resizing * { cursor: ns-resize !important; user-select: none
 .detail-state.muted { color: var(--text-light); }
 .detail-more { margin-top: 12px; text-align: center; }
 
+/* 接口表格：流量 / 带宽占比 / 双工 / 曲线入口 */
+.detail-if-table th, .detail-if-table td { padding-left: 9px; padding-right: 9px; }
+.detail-if-desc.empty { opacity: .45; }
+.if-traffic { font-weight: 600; }
+.if-util-row { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 3px; }
+.if-util-bar { width: 54px; height: 4px; border-radius: 2px; background: #eef1f6; overflow: hidden; flex: none; }
+.if-util-fill { display: block; height: 100%; border-radius: 2px; background: var(--primary); }
+.if-util-fill.ok { background: var(--ok); }
+.if-util-fill.warn { background: var(--warn); }
+.if-util-fill.danger { background: var(--danger); }
+.if-util-fill.muted { background: #cbd5e1; }
+.if-util-text { font-size: 10px; font-variant-numeric: tabular-nums; min-width: 36px; text-align: right; color: var(--text-sub); }
+.if-util-text.ok { color: var(--ok); }
+.if-util-text.warn { color: var(--warn); }
+.if-util-text.danger { color: var(--danger); font-weight: 600; }
+.if-util-text.muted { color: var(--text-light); }
+.if-duplex { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 9px; font-weight: 600; }
+.if-duplex.full { background: var(--ok-soft); color: var(--ok); }
+.if-duplex.half { background: var(--warn-soft); color: var(--warn); }
+.if-duplex.unknown { background: #f1f5f9; color: var(--text-light); font-weight: 500; }
+.if-chart-btn { white-space: nowrap; }
+.if-row-active { background: #f5f9ff; }
+.if-table-hint { margin-top: 9px; }
+
+/* 接口流量曲线面板 */
+.if-chart-panel {
+  margin: 4px 0 12px; padding: 12px 14px;
+  border: 1px solid #dbe6fb; border-radius: 10px; background: #fbfdff;
+}
+.if-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.if-chart-title { font-size: 13px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 8px; }
+.if-chart-ifname { font-size: 11px; font-weight: 500; color: var(--primary); background: var(--primary-soft); padding: 1px 8px; border-radius: 9px; }
+.if-chart-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.if-chart-state { padding: 26px 4px; text-align: center; color: var(--text-light); font-size: 12px; }
+.if-chart-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px 10px; margin-bottom: 10px; }
+.if-chart-stat { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 8px; background: #fff; border: 1px solid #eef1f6; min-width: 0; }
+.if-chart-stat-label { font-size: 10px; color: var(--text-light); }
+.if-chart-stat-value { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+.if-chart-stat-value.in { color: #2563eb; }
+.if-chart-stat-value.out { color: #d97706; }
+.if-chart-stat-sub { font-size: 10px; color: var(--text-light); font-variant-numeric: tabular-nums; }
+.if-chart-legend { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 11px; color: var(--text-sub); margin-bottom: 4px; }
+.if-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.if-legend-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.if-legend-dot.in { background: #2563eb; }
+.if-legend-dot.out { background: #f59e0b; }
+.if-legend-meta { margin-left: auto; color: var(--text-light); font-size: 10px; }
+.if-chart-wrap { width: 100%; overflow: hidden; }
+.if-chart-svg { width: 100%; height: auto; display: block; stroke: none; }
+.if-chart-grid { stroke: #e8edf5; stroke-width: 1; }
+.if-chart-axis-line { stroke: #cbd5e1; stroke-width: 1; }
+.if-chart-axis { fill: #8a94a6; font-size: 10px; font-family: inherit; stroke: none; }
+
 /* 详情里的告警 */
 .detail-alert-list { display: flex; flex-direction: column; }
 .detail-alert-row {

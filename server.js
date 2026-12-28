@@ -613,6 +613,25 @@ async function handleApi(req, res, pathname) {
     }
   }
 
+  // 接口流量曲线：按接口名查 Zabbix 历史/趋势数据，供详情页画流量曲线
+  if (pathname === '/api/hosts/interface-history') {
+    const hostId = query.get('hostid') || '';
+    const ifname = query.get('name') || query.get('ifname') || '';
+    const range = query.get('range') || '24h';
+    try {
+      if (isDemo()) return sendJson(res, 200, demo.interfaceHistory(hostId, ifname, range));
+      const result = await hostDetail.fetchInterfaceHistory(hostId, ifname, range);
+      return sendJson(res, 200, result);
+    } catch (err) {
+      console.error('[api]', pathname, err.message);
+      if (isAuthError(err)) {
+        return sendJson(res, 200, demo.interfaceHistory(hostId, ifname, range), fallbackHeaders(err.message));
+      }
+      if (isInputError(err)) return sendJson(res, 400, { error: err.message });
+      return sendJson(res, 502, { error: '查询接口流量历史失败：' + err.message });
+    }
+  }
+
   const demoData = {
     '/api/overview': demo.overview,
     '/api/hosts': demo.hosts,
