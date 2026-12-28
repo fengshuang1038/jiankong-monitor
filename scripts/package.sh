@@ -118,6 +118,16 @@ done
 # 脚本可执行位 —— tar 会记录权限位，缺了的话目标机上 ./scripts/x.sh 会报 Permission denied
 chmod 755 "$PKG_DIR"/scripts/*.sh 2>/dev/null || true
 
+# Shell 脚本统一转成 LF 行尾 —— Windows 上 checkout 出来的是 CRLF，
+# 目标机直接执行会报 `$'\r': 未找到命令` / `set: -: 无效的选项`，安装脚本直接失败。
+# （仓库已用 .gitattributes 固定 eol=lf，这里是打包侧的第二道保险）
+for f in "$PKG_DIR"/scripts/*.sh "$PKG_DIR"/deploy/preflight.sh; do
+  [ -f "$f" ] || continue
+  if grep -qU $'\r' "$f" 2>/dev/null; then
+    sed -i 's/\r$//' "$f"
+  fi
+done
+
 # 版本与清单
 printf '%s\n' "$VERSION" > "$PKG_DIR/VERSION"
 

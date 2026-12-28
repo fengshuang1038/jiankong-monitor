@@ -1,0 +1,6 @@
+# Shell 脚本必须保持 LF 行尾 —— 部署时会被直接拿到 Linux 上执行。
+# Windows 上 core.autocrlf=true 会把 CRLF 带进工作区，导致 bash 报
+# `$'\r': 未找到命令` / `set: -: 无效的选项`，安装脚本直接失败。
+*.sh text eol=lf
+scripts/*.sh text eol=lf
+deploy/*.sh text eol=lf
