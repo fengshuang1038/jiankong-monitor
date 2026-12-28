@@ -43,6 +43,7 @@ const state = {
   deviceDetailHostId: null,
   deviceDetailLoading: false,
   deviceDetailFilter: 'all',
+  deviceDetailKeyword: '',
   deviceDetailExpanded: false,
   // 接口流量曲线面板：{ hostId, name, range, loading, data, error }
   deviceInterfaceChart: null,
@@ -905,6 +906,22 @@ function detailTime(ms) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
+/** 相对时间（列表里更易读；完整时间放在 title 里） */
+function detailAgo(ms) {
+  const num = Number(ms);
+  if (!Number.isFinite(num) || num <= 0) return '—';
+  const diff = Math.max(0, Date.now() - num);
+  const sec = Math.floor(diff / 1000);
+  if (sec < 60) return '刚刚';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} 分钟前`;
+  const hour = Math.floor(min / 60);
+  if (hour < 24) return `${hour} 小时前`;
+  const day = Math.floor(hour / 24);
+  if (day <= 7) return `${day} 天前`;
+  return detailTime(num);
+}
+
 /** 接口状态对应的样式类 */
 function ifaceStateClass(state) {
   if (state === 'up') return 'ok';
@@ -972,20 +989,51 @@ function detailCliSourceHtml(host) {
 
 /**
  * 详情弹窗：设备概要
+ *
+ * 分两层：
+ *   1) KPI 卡片（状态 / 接口正常与断开 / 总吞吐 / 当前告警）—— 一眼看健康度
+ *   2) 设备信息网格（地址、采集方式、型号、版本、运行时间…）—— 需要时细看
  */
 function detailSummaryHtml(detail) {
   const host = detail.host || {};
   const info = detail.info || {};
   const summary = detail.summary || {};
+  const alerts = Array.isArray(detail.alerts) ? detail.alerts : [];
+  const ifTotal = Number(summary.interfaceTotal) || 0;
+  const ifUp = Number(summary.interfaceUp) || 0;
+  const ifDown = Number(summary.interfaceDown) || 0;
+  const upPct = ifTotal ? Math.max(0, Math.min(100, (ifUp / ifTotal) * 100)) : 0;
+  const modeText = [host.typeLabel, host.protocol
+    ? `${host.protocol}${host.snmpVersion ? ` v${host.snmpVersion}` : ''}`
+    : ''].filter(Boolean).join(' · ') || '—';
+
+  const kpi = (label, main, sub, extra) => `<div class="detail-kpi">
+    <span class="detail-kpi-label">${esc(label)}</span>
+    <span class="detail-kpi-main">${main}</span>
+    ${extra || ''}
+    <span class="detail-kpi-sub">${sub}</span>
+  </div>`;
+
+  const kpis = [
+    kpi('设备状态',
+      `<span class="status ${esc(host.status || 'unknown')}">${esc(host.statusLabel || '未知')}</span>`,
+      esc(modeText)),
+    kpi('接口状态',
+      `<span class="detail-ok">${ifUp}</span><span class="kpi-unit">正常</span><span class="kpi-divider"></span><span class="detail-danger">${ifDown}</span><span class="kpi-unit">断开</span>`,
+      `共 ${ifTotal} 个接口`,
+      ifTotal ? `<div class="kpi-bar" title="正常 ${ifUp} / 断开 ${ifDown}"><i class="ok" style="width:${upPct.toFixed(1)}%"></i></div>` : ''),
+    kpi('总吞吐',
+      `<span class="kpi-in">↓ ${esc(formatBps(summary.throughputIn || 0))}</span>`,
+      `<span class="kpi-out">↑ ${esc(formatBps(summary.throughputOut || 0))}</span>`),
+    kpi('当前告警',
+      alerts.length ? `<span class="detail-danger">${alerts.length}</span><span class="kpi-unit">条</span>` : '<span class="detail-ok">0</span>',
+      alerts.length ? '未恢复问题' : '运行正常')
+  ].join('');
+
   const items = [
-    ['状态', `<span class="status ${esc(host.status || 'unknown')}">${esc(host.statusLabel || '未知')}</span>`],
-    ['类型', `<span class="tag ${esc(host.type || '')}">${esc(host.typeLabel || '—')}</span>`],
     ['地址', detailAddressHtml(host)],
     ['采集方式', `${esc(host.protocol || '—')}${host.snmpVersion ? ` <span class="detail-sub">v${esc(host.snmpVersion)}</span>` : ''}`],
     ['分组', esc(host.group || '—')],
-    ['接口总数', `${summary.interfaceTotal || 0} 个`],
-    ['接口状态', `<span class="detail-ok">${summary.interfaceUp || 0} 正常</span> / <span class="detail-danger">${summary.interfaceDown || 0} 断开</span>`],
-    ['总吞吐', `入 ${esc(formatBps(summary.throughputIn || 0))} · 出 ${esc(formatBps(summary.throughputOut || 0))}`],
     ['最高温度', summary.temperatureMax === null || summary.temperatureMax === undefined
       ? '—'
       : `${esc(summary.temperatureMax)}℃ <span class="detail-sub">${esc(summary.temperatureMaxLabel || '')}</span>`],
@@ -996,7 +1044,7 @@ function detailSummaryHtml(detail) {
   ];
   // 参数来源（命令行采集）：只在确有命令行通道时出现，其它设备展示不变
   const cliHtml = detailCliSourceHtml(host);
-  if (cliHtml) items.splice(5, 0, ['参数来源', cliHtml]);
+  if (cliHtml) items.splice(2, 0, ['参数来源', cliHtml]);
   if (Array.isArray(info.load) && info.load.length) {
     items.push(['系统负载', info.load.map((l) => `${esc(l.label)} ${esc(l.value)}`).join(' · ')]);
   }
@@ -1004,9 +1052,11 @@ function detailSummaryHtml(detail) {
   if (Array.isArray(host.templates) && host.templates.length) {
     items.push(['关联模板', esc(host.templates.join('、'))]);
   }
-  return `<div class="detail-summary">${items.map(([label, value]) =>
-    `<div class="detail-summary-item"><span class="detail-summary-label">${esc(label)}</span><span class="detail-summary-value">${value}</span></div>`
-  ).join('')}</div>`;
+
+  return `<div class="detail-kpi-grid">${kpis}</div>
+    <div class="detail-summary">${items.map(([label, value]) =>
+      `<div class="detail-summary-item"><span class="detail-summary-label">${esc(label)}</span><span class="detail-summary-value">${value}</span></div>`
+    ).join('')}</div>`;
 }
 
 /** 详情弹窗：硬件传感器（温度 / 功率 / 风扇 / 电压） */
@@ -1068,8 +1118,8 @@ function detailSensorsHtml(detail) {
   }
 
   if (!blocks.length) {
-    return `<div class="detail-empty">该设备暂无温度 / 功率 / 风扇等传感器数据
-      <span class="detail-hint">网络设备的温度来自 SNMP 传感器，带外设备来自 IPMI；没有对应采集项时这里为空。</span>
+    return `<div class="detail-empty-line">暂无温度 / 功率 / 风扇等传感器数据
+      <span class="detail-hint-inline">网络设备的温度来自 SNMP 传感器，带外设备来自 IPMI；没有对应采集项时这里为空。</span>
     </div>`;
   }
   return blocks.join('');
@@ -1130,29 +1180,36 @@ function detailInterfacesHtml(detail) {
     </div>`;
   }
   const filter = state.deviceDetailFilter;
+  const keyword = String(state.deviceDetailKeyword || '').trim().toLowerCase();
   let rows = all;
-  if (filter === 'down') rows = all.filter((i) => i.state === 'down');
-  else if (filter === 'up') rows = all.filter((i) => i.state === 'up');
-  else if (filter === 'error') rows = all.filter((i) => i.errorTotal > 0);
+  if (filter === 'down') rows = rows.filter((i) => i.state === 'down');
+  else if (filter === 'up') rows = rows.filter((i) => i.state === 'up');
+  else if (filter === 'error') rows = rows.filter((i) => i.errorTotal > 0);
+  if (keyword) {
+    rows = rows.filter((i) => `${i.name || ''} ${i.description || ''}`.toLowerCase().includes(keyword));
+  }
 
   const LIMIT = 20;
   const expanded = state.deviceDetailExpanded;
   const shown = expanded ? rows : rows.slice(0, LIMIT);
   const activeChart = state.deviceInterfaceChart;
 
-  const body = shown.length ? shown.map((i) => `<tr class="${activeChart && activeChart.name === i.name ? 'if-row-active' : ''}">
+  const body = shown.length ? shown.map((i) => {
+    const active = activeChart && activeChart.name === i.name;
+    const speed = i.speedBps ? esc(formatBps(i.speedBps)) : '<span class="detail-muted">—</span>';
+    return `<tr class="${active ? 'if-row-active' : ''}">
       <td><div class="detail-if-name">${esc(i.name)}</div>${i.description
-        ? `<div class="detail-if-desc" title="${esc(i.description)}">${esc(i.description)}</div>`
-        : '<div class="detail-if-desc empty">—</div>'}</td>
-      <td><span class="detail-state ${ifaceStateClass(i.state)}">${esc(i.statusLabel)}</span></td>
-      <td class="right">${esc(formatBps(i.speedBps))}</td>
+        ? `<div class="detail-if-desc" title="${esc(i.description)}">${esc(i.description)}</div>` : ''}</td>
+      <td><span class="detail-state ${ifaceStateClass(i.state)}"><i class="if-state-dot"></i>${esc(i.statusLabel)}</span></td>
+      <td class="right detail-if-speed">${speed}</td>
       <td class="right">${ifaceDuplexHtml(i)}</td>
       <td class="right">${ifaceTrafficCell(i, 'in')}</td>
       <td class="right">${ifaceTrafficCell(i, 'out')}</td>
-      <td class="right">${i.errorTotal ? `<span class="detail-danger">${i.errorTotal}</span>` : '0'}</td>
-      <td class="right detail-time">${esc(detailTime(i.clock))}</td>
-      <td class="right"><button class="mini-btn if-chart-btn" data-if-chart="${esc(i.name)}" title="查看该接口的入向 / 出向流量曲线">流量曲线</button></td>
-    </tr>`).join('') : `<tr><td colspan="9" class="empty">没有符合条件的接口</td></tr>`;
+      <td class="right">${i.errorTotal ? `<span class="if-err-badge">${esc(i.errorTotal)}</span>` : '<span class="detail-muted">0</span>'}</td>
+      <td class="right detail-time" title="${esc(detailTime(i.clock))}">${esc(detailAgo(i.clock))}</td>
+      <td class="right"><button class="mini-btn if-chart-btn${active ? ' active' : ''}" data-if-chart="${esc(i.name)}" title="查看该接口的入向 / 出向流量曲线">曲线</button></td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="9" class="empty detail-if-empty">没有符合条件的接口</td></tr>`;
 
   const counts = {
     all: all.length,
@@ -1170,7 +1227,13 @@ function detailInterfacesHtml(detail) {
   return `<div class="detail-block">
     <div class="detail-block-head">
       <div class="detail-block-title">网络接口<span class="detail-count">${all.length}</span></div>
-      <div class="chips">${chips}</div>
+      <div class="if-toolbar">
+        <label class="if-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input id="ifSearchInput" class="if-search-input" type="search" placeholder="搜索接口 / 备注" value="${esc(state.deviceDetailKeyword || '')}" autocomplete="off" aria-label="搜索接口或备注">
+        </label>
+        <div class="chips">${chips}</div>
+      </div>
     </div>
     ${detailInterfaceChartHtml(detail)}
     <div class="detail-table-wrap">
@@ -1183,14 +1246,14 @@ function detailInterfacesHtml(detail) {
         <tbody>${body}</tbody>
       </table>
     </div>
-    <div class="detail-hint if-table-hint">备注取自设备接口描述（ifAlias）；双工由设备 SNMP 上报，显示「未知」表示设备未提供该状态（常见于光口或老型号）。点击「流量曲线」可查看该接口近 1 小时 ~ 30 天的实际流量变化。</div>
+    <div class="detail-hint if-table-hint">备注取自设备接口描述（ifAlias）；双工由设备上报，显示「未知」表示设备未提供该状态（常见于光口或老型号）。点击「曲线」查看该接口近 1 小时 ~ 30 天的实际流量变化。</div>
     ${rows.length > LIMIT ? `<div class="detail-more">
       <button class="btn btn-ghost" data-detail-expand>${expanded ? '收起' : `显示全部 ${rows.length} 个接口`}</button>
     </div>` : ''}
   </div>`;
 }
 
-/** 详情弹窗：接口流量曲线面板（点击某个接口的「流量曲线」后出现在表格上方） */
+/** 详情弹窗：接口流量曲线面板（点击某个接口的「曲线」后出现在表格上方） */
 function detailInterfaceChartHtml(detail) {
   const chart = state.deviceInterfaceChart;
   if (!chart) return '';
@@ -1201,16 +1264,19 @@ function detailInterfaceChartHtml(detail) {
     `<button class="chip${chart.range === key ? ' active' : ''}" data-if-range="${key}">${label}</button>`).join('');
 
   let inner;
-  if (chart.loading) inner = `<div class="if-chart-state">正在加载流量历史…</div>`;
+  if (chart.loading) inner = `<div class="if-chart-state"><span class="if-spinner"></span>正在加载流量历史…</div>`;
   else if (chart.error) inner = `<div class="error-bar" style="margin:8px 0">加载流量曲线失败：${esc(chart.error)}</div>`;
   else if (chart.data) inner = detailTrafficChartHtml(chart.data);
   else inner = `<div class="if-chart-state">暂无数据</div>`;
 
   return `<div class="if-chart-panel">
     <div class="if-chart-head">
-      <div class="if-chart-title">流量曲线<span class="if-chart-ifname">${esc(chart.name)}</span></div>
+      <div class="if-chart-title">
+        <span class="if-chart-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 3 5-8 4 5"/></svg></span>
+        流量曲线<span class="if-chart-ifname">${esc(chart.name)}</span>
+      </div>
       <div class="if-chart-actions">
-        <div class="chips">${tabs}</div>
+        <div class="chips if-range-chips">${tabs}</div>
         <button class="mini-btn" data-if-close title="关闭流量曲线">关闭</button>
       </div>
     </div>
@@ -1271,6 +1337,27 @@ function buildTrafficSvg(data) {
     return d.trim();
   };
 
+  // 曲线下方渐变面积：按连续有值的分段闭合，缺失处不补 0
+  const areaOf = (key) => {
+    let d = '';
+    let seg = [];
+    const flush = () => {
+      if (seg.length >= 2) {
+        const baseY = (M.top + plotH).toFixed(1);
+        d += ` M${seg[0][0]} ${baseY} L` + seg.map((s) => `${s[0]} ${s[1]}`).join(' L')
+          + ` L${seg[seg.length - 1][0]} ${baseY} Z`;
+      }
+      seg = [];
+    };
+    for (const p of points) {
+      const v = p[key];
+      if (v === null || v === undefined || !Number.isFinite(Number(v))) { flush(); continue; }
+      seg.push([xOf(p.t).toFixed(1), yOf(v).toFixed(1)]);
+    }
+    flush();
+    return d.trim();
+  };
+
   const grid = [0, 0.25, 0.5, 0.75, 1].map((f) => {
     const v = yMax * f;
     const gy = yOf(v).toFixed(1);
@@ -1287,21 +1374,33 @@ function buildTrafficSvg(data) {
   }
 
   const last = points[points.length - 1];
-  const lastDot = (key, color) => {
+  const lastDot = (key) => {
     const v = last[key];
     if (v === null || v === undefined || !Number.isFinite(Number(v))) return '';
-    return `<circle cx="${xOf(last.t).toFixed(1)}" cy="${yOf(v).toFixed(1)}" r="3" fill="${color}"/>`;
+    return `<circle class="if-dot ${key}" cx="${xOf(last.t).toFixed(1)}" cy="${yOf(v).toFixed(1)}" r="3.5"/>`;
   };
 
   return `<div class="if-chart-wrap">
     <svg class="if-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="接口流量曲线">
+      <defs>
+        <linearGradient id="ifGradIn" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--if-in, #2563eb)" stop-opacity="0.18"/>
+          <stop offset="100%" stop-color="var(--if-in, #2563eb)" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="ifGradOut" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--if-out, #f59e0b)" stop-opacity="0.16"/>
+          <stop offset="100%" stop-color="var(--if-out, #f59e0b)" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
       ${grid}
       ${xLabels.join('')}
       <line x1="${M.left}" y1="${M.top + plotH}" x2="${W - M.right}" y2="${M.top + plotH}" class="if-chart-axis-line"/>
-      <path d="${pathOf('out')}" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-      <path d="${pathOf('in')}" fill="none" stroke="#2563eb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-      ${lastDot('out', '#f59e0b')}
-      ${lastDot('in', '#2563eb')}
+      <path class="if-area out" d="${areaOf('out')}"/>
+      <path class="if-area in" d="${areaOf('in')}"/>
+      <path class="if-line out" d="${pathOf('out')}"/>
+      <path class="if-line in" d="${pathOf('in')}"/>
+      ${lastDot('out')}
+      ${lastDot('in')}
     </svg>
   </div>`;
 }
@@ -1309,19 +1408,24 @@ function buildTrafficSvg(data) {
 /** 流量曲线：统计卡片 + 图例 + SVG */
 function detailTrafficChartHtml(data) {
   const stats = data.stats || {};
-  const card = (label, value, sub, cls) => `<div class="if-chart-stat">
+  const card = (label, value, sub, cls, pct) => `<div class="if-chart-stat ${cls || ''}">
     <span class="if-chart-stat-label">${esc(label)}</span>
     <span class="if-chart-stat-value ${cls || ''}">${esc(value)}</span>
+    ${pct === null || pct === undefined
+    ? ''
+    : `<span class="if-chart-stat-bar"><i class="${ifaceUtilLevel(pct)}" style="width:${Math.max(0, Math.min(100, Number(pct) || 0)).toFixed(1)}%"></i></span>`}
     <span class="if-chart-stat-sub">${esc(sub || '')}</span>
   </div>`;
   const utilText = (v) => (v === null || v === undefined ? '—' : `占带宽 ${v}%`);
+  const inNowPct = ifaceUtilOf({ inBps: stats.inNow, speedBps: data.speedBps, inUtilization: null }, 'in');
+  const outNowPct = ifaceUtilOf({ outBps: stats.outNow, speedBps: data.speedBps, outUtilization: null }, 'out');
   const cards = [
-    card('当前入向', formatBps(stats.inNow), utilText(ifaceUtilOf({ inBps: stats.inNow, speedBps: data.speedBps, inUtilization: null }, 'in')), 'in'),
-    card('当前出向', formatBps(stats.outNow), utilText(ifaceUtilOf({ outBps: stats.outNow, speedBps: data.speedBps, outUtilization: null }, 'out')), 'out'),
-    card('峰值入向', formatBps(stats.inMax), utilText(stats.inUtilMax), 'in'),
-    card('峰值出向', formatBps(stats.outMax), utilText(stats.outUtilMax), 'out'),
-    card('平均入向', formatBps(stats.inAvg), '', 'in'),
-    card('平均出向', formatBps(stats.outAvg), '', 'out')
+    card('当前入向', formatBps(stats.inNow), utilText(inNowPct), 'in', inNowPct),
+    card('当前出向', formatBps(stats.outNow), utilText(outNowPct), 'out', outNowPct),
+    card('峰值入向', formatBps(stats.inMax), utilText(stats.inUtilMax), 'in', stats.inUtilMax),
+    card('峰值出向', formatBps(stats.outMax), utilText(stats.outUtilMax), 'out', stats.outUtilMax),
+    card('平均入向', formatBps(stats.inAvg), '', 'in', null),
+    card('平均出向', formatBps(stats.outAvg), '', 'out', null)
   ].join('');
 
   const legend = `<div class="if-chart-legend">
@@ -1361,14 +1465,23 @@ async function loadInterfaceChart(name, range) {
 function detailFilesystemsHtml(detail) {
   const list = detail.filesystems || [];
   if (!list.length) return '';
-  const rows = list.map((f) => `<tr>
+  const rows = list.map((f) => {
+    const pct = f.pused === null || f.pused === undefined ? null : Math.max(0, Math.min(100, Number(f.pused) || 0));
+    const usage = pct === null
+      ? '<span class="detail-muted">—</span>'
+      : `<div class="fs-usage" title="已用 ${pct.toFixed(1)}%">
+          <span class="fs-bar"><i class="${usageLevel(pct)}" style="width:${pct.toFixed(1)}%"></i></span>
+          <span class="fs-pct">${pct.toFixed(1)}%</span>
+        </div>`;
+    return `<tr>
     <td>${esc(f.name)}</td>
-    <td class="right">${f.pused === null ? '—' : `${Number(f.pused).toFixed(1)}%`}</td>
+    <td class="right">${usage}</td>
     <td class="right">${esc(formatBytes(f.used))}</td>
     <td class="right">${esc(formatBytes(f.total))}</td>
     <td class="right">${esc(formatBytes(f.free))}</td>
     <td class="right detail-time">${esc(detailTime(f.clock))}</td>
-  </tr>`).join('');
+  </tr>`;
+  }).join('');
   return `<div class="detail-block">
     <div class="detail-block-title">存储分区<span class="detail-count">${list.length}</span></div>
     <div class="detail-table-wrap">
@@ -1464,6 +1577,7 @@ async function openDeviceDetail(hostId) {
   if (!id) return;
   state.deviceDetailHostId = id;
   state.deviceDetailFilter = 'all';
+  state.deviceDetailKeyword = '';
   state.deviceDetailExpanded = false;
   state.deviceInterfaceChart = null;
   state.deviceDetail = null;
@@ -1487,6 +1601,7 @@ function closeDeviceDetail() {
   state.deviceDetail = null;
   state.deviceDetailHostId = null;
   state.deviceInterfaceChart = null;
+  state.deviceDetailKeyword = '';
 }
 
 /** 重新拉取设备详情 */
@@ -3522,6 +3637,22 @@ function bindEvents() {
     if (expand) {
       state.deviceDetailExpanded = !state.deviceDetailExpanded;
       renderDeviceDetail();
+    }
+  });
+  // 接口搜索：边输入边过滤，重绘后把焦点与光标还给输入框
+  $('deviceDetailModal').addEventListener('input', (event) => {
+    const input = event.target;
+    if (!input || input.id !== 'ifSearchInput') return;
+    state.deviceDetailKeyword = input.value || '';
+    state.deviceDetailExpanded = false;
+    renderDeviceDetail();
+    const next = $('ifSearchInput');
+    if (next && typeof next.focus === 'function') {
+      next.focus();
+      if (typeof next.setSelectionRange === 'function') {
+        const end = String(next.value || '').length;
+        try { next.setSelectionRange(end, end); } catch (_) {}
+      }
     }
   });
 

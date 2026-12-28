@@ -370,6 +370,57 @@ const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevi
   has(emptyHtml, '没有网络接口类采集项', '没有接口时要有明确说明');
   has(emptyHtml, '当前没有未恢复的问题', '没有告警时要有明确说明');
 
+  console.log('\n=== 详情 UI 优化（KPI / 搜索 / 紧凑行 / 渐变曲线） ===');
+
+  api.state.deviceDetail = DETAIL;
+  api.state.deviceDetailKeyword = '';
+  api.renderDeviceDetail();
+  const optHtml = getEl('deviceDetailBody').innerHTML;
+  has(optHtml, 'detail-kpi-grid', '概要应包含 KPI 卡片网格');
+  has(optHtml, 'detail-kpi-label">设备状态', 'KPI 应有设备状态');
+  has(optHtml, 'detail-kpi-label">接口状态', 'KPI 应有接口状态');
+  has(optHtml, 'detail-kpi-label">总吞吐', 'KPI 应有总吞吐');
+  has(optHtml, 'detail-kpi-label">当前告警', 'KPI 应有当前告警');
+  has(optHtml, 'kpi-bar', '接口状态 KPI 应有正常率条');
+  has(optHtml, 'id="ifSearchInput"', '接口表格应有搜索框');
+  has(optHtml, 'if-search-input', '搜索框应有对应样式类');
+  has(optHtml, 'if-state-dot', '接口状态应有状态点');
+  has(optHtml, 'fs-bar', '存储分区应显示使用率条');
+  check('无备注接口不应渲染带 empty 类的描述块', () => !optHtml.includes('detail-if-desc empty'));
+  check('接口状态应显示相对时间', () => optHtml.includes('detail-time') && optHtml.includes('title='));
+  check('曲线按钮文案应精简为「曲线」', () => optHtml.includes('>曲线</button>'));
+
+  api.state.deviceInterfaceChart = { hostId: '2001', name: 'GigabitEthernet0/0/1', range: '24h', loading: true, data: null, error: null };
+  api.renderDeviceDetail();
+  has(getEl('deviceDetailBody').innerHTML, 'if-spinner', '曲线加载态应有 spinner');
+  api.state.deviceInterfaceChart = null;
+
+  api.state.deviceDetailKeyword = 'to-GYDS';
+  api.renderDeviceDetail();
+  const searched = getEl('deviceDetailBody').innerHTML;
+  has(searched, 'GigabitEthernet0/0/1', '搜索备注应命中对应接口');
+  check('搜索备注应过滤掉不匹配的接口', () => !searched.includes('GigabitEthernet0/0/8'));
+  api.state.deviceDetailKeyword = '';
+
+  api.state.deviceInterfaceChart = {
+    hostId: '2001', name: 'GigabitEthernet0/0/1', range: '24h', loading: false, data: HISTORY, error: null
+  };
+  api.renderDeviceDetail();
+  const chartOpt = getEl('deviceDetailBody').innerHTML;
+  has(chartOpt, 'ifGradIn', '曲线应包含入向渐变定义');
+  has(chartOpt, 'ifGradOut', '曲线应包含出向渐变定义');
+  has(chartOpt, 'class="if-area in"', '曲线应包含入向面积');
+  has(chartOpt, 'class="if-area out"', '曲线应包含出向面积');
+  has(chartOpt, 'if-chart-stat-bar', '统计卡应包含带宽占比条');
+  has(chartOpt, 'if-range-chips', '曲线应有时间范围切换组');
+
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'style.css'), 'utf8');
+  check('CSS 应覆盖 .detail-if-desc.empty 的全局 padding', () => css.includes('.detail-if-desc.empty {') && css.includes('padding: 0'));
+  check('CSS 应把详情弹窗设为纵向 flex 布局', () => css.includes('.modal.device-detail {') && css.includes('flex-direction: column; overflow: hidden;'));
+  check('CSS 应让详情表格仅横向滚动', () => css.includes('overflow-x: auto; overflow-y: visible; max-height: none;'));
+  check('CSS 应定义 KPI / 搜索 / 渐变曲线 / 使用率条样式',
+    () => ['.detail-kpi-grid', '.if-search-input', '.if-area.in', '.if-line.in', '.fs-bar', '.if-chart-stat-bar'].every((c) => css.includes(c)));
+
   console.log('\n=== 弹窗结构 ===');
 
   const page = fs.readFileSync(HTML, 'utf8');
