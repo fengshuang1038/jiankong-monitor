@@ -33,6 +33,10 @@ const state = {
   layoutHistory: [],
   editing: false,
   dragOverId: null,
+  // 左侧页签栏是否收起
+  sidebarCollapsed: false,
+  // 模块配置弹窗草稿
+  moduleDraft: null,
   theme: 'blue',
   // 主机资源指标（CPU / 内存 / 硬盘使用率、进程数），按 hostid 索引
   hostMetrics: {},
@@ -109,18 +113,46 @@ const MODULE_CATALOG = {
   deviceStatus: '设备状态',
   deviceAlerts: '设备告警',
   itemValue: '监控项数值',
-  hostMetrics: '主机监控'
+  hostMetrics: '主机监控',
+  topUsage: '资源占用榜',
+  groupHealth: '分组健康度'
 };
 
+/** 模块类型说明：用于「添加模块」面板 */
+const MODULE_HINTS = {
+  kpi: '总览关键数字，可选纳管设备 / 在线设备 / 当前告警 / 严重告警',
+  typeBars: '按设备类型（网络设备 / 服务器 / 虚拟主机 / 其他）统计数量',
+  severityBars: '按告警级别统计分布',
+  recentAlerts: '展示最近的活跃告警，可设置条数与高度',
+  clock: '当前日期与时间',
+  deviceStatus: '单台设备的类型、地址、采集方式与告警数',
+  deviceAlerts: '单台设备当前的活跃告警',
+  itemValue: '单台设备的某个监控项当前值',
+  hostMetrics: '多台主机的若干共同参数对比（CPU / 内存 / 硬盘 / 进程数）',
+  topUsage: '按 CPU / 内存排序的资源占用排行',
+  groupHealth: '按分组统计在线率与告警分布'
+};
+
+/** 预设尺寸 → 栅格列数（12 列栅格） */
+const MODULE_SPANS = { small: 3, medium: 6, large: 12 };
+
+/** 主机监控可对比的参数 */
+const METRIC_OPTIONS = [
+  { key: 'cpu', label: 'CPU 使用率', percent: true },
+  { key: 'memory', label: '内存使用率', percent: true },
+  { key: 'disk', label: '硬盘使用率', percent: true },
+  { key: 'process', label: '进程数', percent: false }
+];
+
 const DEFAULT_MODULES = [
-  { id: 'm1', type: 'kpi', metric: 'total', size: 'small', title: '纳管设备' },
-  { id: 'm2', type: 'kpi', metric: 'online', size: 'small', title: '在线设备' },
-  { id: 'm3', type: 'kpi', metric: 'alerts', size: 'small', title: '当前告警' },
-  { id: 'm4', type: 'kpi', metric: 'critical', size: 'small', title: '严重及以上' },
-  { id: 'm5', type: 'typeBars', size: 'medium', title: '设备分布' },
-  { id: 'm6', type: 'severityBars', size: 'medium', title: '告警分布' },
-  { id: 'm7', type: 'recentAlerts', size: 'large', title: '最近告警', alertLimit: 5, alertHeight: 360 },
-  { id: 'm8', type: 'clock', size: 'small', title: '当前时间' }
+  { id: 'm1', type: 'kpi', metric: 'total', size: 'small', span: 3, title: '纳管设备' },
+  { id: 'm2', type: 'kpi', metric: 'online', size: 'small', span: 3, title: '在线设备' },
+  { id: 'm3', type: 'kpi', metric: 'alerts', size: 'small', span: 3, title: '当前告警' },
+  { id: 'm4', type: 'kpi', metric: 'critical', size: 'small', span: 3, title: '严重及以上' },
+  { id: 'm5', type: 'typeBars', size: 'medium', span: 6, title: '设备分布' },
+  { id: 'm6', type: 'severityBars', size: 'medium', span: 6, title: '告警分布' },
+  { id: 'm7', type: 'recentAlerts', size: 'large', span: 12, title: '最近告警', alertLimit: 5, height: 360 },
+  { id: 'm8', type: 'clock', size: 'small', span: 3, title: '当前时间' }
 ];
 
 const SEVERITY_OPTIONS = [
@@ -375,7 +407,85 @@ function renderThemeGrid() {
     </button>`).join('');
 }
 
+/* ---------- 左侧页签栏收起 / 展开 ---------- */
+
+/**
+ * 收起或展开左侧页签栏。
+ *
+ * @param {boolean} [collapsed] 传入布尔值则设置为指定状态，否则取反
+ */
+function toggleSidebar(collapsed) {
+  const next = typeof collapsed === 'boolean' ? collapsed : !state.sidebarCollapsed;
+  state.sidebarCollapsed = next;
+  const app = document.querySelector('.app');
+  if (app) app.classList.toggle('sidebar-collapsed', next);
+  const btn = $('sidebarToggle');
+  if (btn) {
+    btn.setAttribute('aria-expanded', next ? 'false' : 'true');
+    btn.setAttribute('aria-label', next ? '展开左侧页签栏' : '收起左侧页签栏');
+    btn.title = next ? '展开左侧页签栏' : '收起左侧页签栏';
+    const icon = btn.querySelector('svg');
+    if (icon) icon.style.transform = next ? 'rotate(180deg)' : '';
+    const text = btn.querySelector('.sidebar-toggle-text');
+    if (text) text.textContent = next ? '展开' : '收起';
+  }
+  try { localStorage.setItem('jiankong-sidebar-collapsed', next ? '1' : '0'); } catch (_) {}
+}
+
+/** 恢复上次保存的侧栏收起状态 */
+function initSidebar() {
+  let saved = false;
+  try { saved = localStorage.getItem('jiankong-sidebar-collapsed') === '1'; } catch (_) {}
+  toggleSidebar(saved);
+}
+
 /* ---------- 仪表盘布局 ---------- */
+
+/** 模块占用的栅格列数：优先取 span，其次按旧版 size 预设换算 */
+function moduleSpan(m) {
+  const span = Number(m && m.span);
+  if (Number.isFinite(span) && span > 0) return Math.max(3, Math.min(12, Math.round(span)));
+  return MODULE_SPANS[(m && m.size) || 'medium'] || 6;
+}
+
+/** 模块内容区高度（像素）；0 表示自适应 */
+function moduleHeight(m) {
+  const h = Number(m && (m.height != null ? m.height : m.alertHeight));
+  if (!Number.isFinite(h) || h <= 0) return 0;
+  return Math.max(120, Math.min(1600, Math.round(h)));
+}
+
+/** 旧布局迁移：补齐 span / height / 多主机参数字段 */
+function normalizeModule(m) {
+  if (!m || !m.type) return m;
+  if (!m.span) m.span = moduleSpan(m);
+  if (m.height == null && m.alertHeight != null) m.height = m.alertHeight;
+  if (m.type === 'recentAlerts' && !m.alertLimit) m.alertLimit = 5;
+  if (m.type === 'hostMetrics') {
+    if (!Array.isArray(m.hostids)) m.hostids = m.hostid ? [String(m.hostid)] : [];
+    if (!Array.isArray(m.metrics)) m.metrics = [];
+  }
+  return m;
+}
+
+/** 模块监控的主机列表（兼容旧的单主机字段） */
+function moduleHostIds(m) {
+  const ids = Array.isArray(m && m.hostids) ? m.hostids : (m && m.hostid ? [m.hostid] : []);
+  return [...new Set(ids.map((x) => String(x || '')).filter(Boolean))];
+}
+
+/** 模块监控的有效对比参数：用户勾选过则用勾选项，未勾选则展示全部四项 */
+function moduleMetricKeys(m) {
+  const selected = moduleSelectedMetrics(m);
+  return selected.length ? selected : METRIC_OPTIONS.map((o) => o.key);
+}
+
+/** 用户显式勾选的对比参数；未勾选时返回空数组（表示不限定） */
+function moduleSelectedMetrics(m) {
+  const keys = Array.isArray(m && m.metrics) ? m.metrics : [];
+  return [...new Set(keys.map(String).filter((k) => METRIC_OPTIONS.some((o) => o.key === k)))];
+}
+
 function loadLayout() {
   let modules;
   try {
@@ -385,13 +495,8 @@ function loadLayout() {
   } catch (_) {
     modules = DEFAULT_MODULES.map((m) => ({ ...m }));
   }
-  // 兼容旧布局：补齐「最近告警」的尺寸配置
-  modules.forEach((m) => {
-    if (m.type === 'recentAlerts') {
-      if (!m.alertLimit) m.alertLimit = 5;
-      if (!m.alertHeight) m.alertHeight = 360;
-    }
-  });
+  // 兼容旧布局：补齐列宽、高度与多主机参数
+  modules.forEach((m) => normalizeModule(m));
   return modules;
 }
 
@@ -589,18 +694,21 @@ function hardwarePanel(hw) {
   </div>`;
 }
 
-/** 「主机监控」模块：展示指定主机的四项资源指标 */
+/** 「主机监控」模块：展示指定主机的资源指标（按模块选定的参数过滤） */
 function hostMetricsHtml(m) {
   const host = state.devices.find((x) => String(x.id) === String(m.hostid));
   if (!host) return '<div class="empty">请在编辑模式中选择设备</div>';
   const data = metricsOf(m.hostid);
   if (!data) return '<div class="empty">该设备暂无资源指标数据</div>';
-  const rows = [
+  const keys = moduleSelectedMetrics(m);
+  const all = [
     { key: 'cpu', label: 'CPU 使用率', metric: data.cpu },
     { key: 'memory', label: '内存使用率', metric: data.memory },
     { key: 'disk', label: '硬盘使用率', metric: data.disk },
     { key: 'process', label: '进程数', metric: data.process }
   ];
+  // 模块未勾选参数时默认展示全部四项
+  const rows = keys.length ? all.filter((row) => keys.includes(row.key)) : all;
   const hasAny = rows.some((row) => row.metric);
   const hardware = data.hardware || null;
   // 带外采集的设备没有操作系统层资源指标，改用硬件传感器面板
@@ -629,6 +737,90 @@ function hostMetricsShell(host, bodyHtml, hardware, stamp) {
     ${bodyHtml}
     ${stamp ? `<div class="host-metrics-time">更新于 ${duration(stamp)}</div>` : ''}
   </div>`;
+}
+
+/** 多主机 × 多参数对比表：横向看共同参数，纵向看多台设备 */
+function hostMetricsCompareHtml(m) {
+  const hostIds = moduleHostIds(m);
+  const keys = moduleMetricKeys(m);
+  if (!hostIds.length) return '<div class="empty">请在编辑模式中选择要监控的主机</div>';
+  const head = `<tr><th>设备</th>${keys.map((k) => {
+    const opt = METRIC_OPTIONS.find((o) => o.key === k) || { label: k };
+    return `<th>${esc(opt.label)}</th>`;
+  }).join('')}</tr>`;
+  const rows = hostIds.map((id) => {
+    const host = state.devices.find((x) => String(x.id) === id);
+    const data = metricsOf(id);
+    const name = host ? host.name : id;
+    const meta = host ? `${displayIpOf(host)} · ${host.protocol}` : '设备未在列表中';
+    const cells = keys.map((k) => {
+      const opt = METRIC_OPTIONS.find((o) => o.key === k) || {};
+      const metric = data ? data[k] : null;
+      if (!metric) return '<td class="cmp-cell cmp-empty">—</td>';
+      if (opt.percent === false) {
+        return `<td class="cmp-cell"><span class="cmp-plain">${esc(metric.value)} ${esc(metric.unit || '')}</span></td>`;
+      }
+      return `<td class="cmp-cell">${usageBar(metric)}</td>`;
+    }).join('');
+    return `<tr><td class="cmp-host"><span class="cmp-name">${esc(name)}</span><span class="cmp-meta">${esc(meta)}</span></td>${cells}</tr>`;
+  }).join('');
+  return `<div class="host-metrics module-compare">
+    <table class="cmp-table"><thead>${head}</thead><tbody>${rows}</tbody></table>
+  </div>`;
+}
+
+/** 「资源占用榜」：按 CPU 或内存排序 */
+function topUsageHtml(m) {
+  const key = m.metricKey === 'memory' ? 'memory' : 'cpu';
+  const rows = Object.entries(state.hostMetrics)
+    .map(([id, data]) => {
+      const metric = data && data[key];
+      if (!metric) return null;
+      const host = state.devices.find((x) => String(x.id) === String(id));
+      return { id, name: host ? host.name : id, value: Number(metric.value) || 0, metric };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.value - a.value)
+    .slice(0, Math.max(3, Math.min(20, Number(m.topLimit) || 8)));
+  if (!rows.length) return '<div class="empty">暂无资源指标数据，可在设备页刷新后重试</div>';
+  const max = Math.max(...rows.map((r) => r.value), 1);
+  return `<div class="top-list">${rows.map((r, i) => {
+    const pct = Math.max(0, Math.min(100, (r.value / max) * 100));
+    const level = usageLevel(r.value);
+    const text = usageText(r.metric);
+    return `<div class="top-row ${i < 3 ? 'top-' + (i + 1) : ''}">
+      <span class="top-rank">${i + 1}</span>
+      <div class="top-body">
+        <div class="top-name"><strong title="${esc(r.name)}">${esc(r.name)}</strong><em>${esc(text)}</em></div>
+        <div class="top-bar ${level}"><span style="width:${pct.toFixed(1)}%"></span></div>
+      </div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+/** 「分组健康度」：按分组统计在线率与告警数 */
+function groupHealthHtml(m) {
+  const groups = new Map();
+  for (const d of state.devices) {
+    const key = d.group || '未分组';
+    if (!groups.has(key)) groups.set(key, { total: 0, online: 0, alerts: 0 });
+    const row = groups.get(key);
+    row.total++;
+    if (d.status === 'online') row.online++;
+    row.alerts += Number(d.problemCount) || 0;
+  }
+  const list = [...groups.entries()].sort((a, b) => b[1].total - a[1].total);
+  if (!list.length) return '<div class="empty">暂无设备数据</div>';
+  return `<div class="group-grid">${list.map(([name, row]) => {
+    const pct = row.total ? Math.round((row.online / row.total) * 100) : 0;
+    const level = pct >= 90 ? 'ok' : pct >= 60 ? 'warn' : 'danger';
+    return `<div class="group-card ${level}">
+      <div class="group-name" title="${esc(name)}">${esc(name)}</div>
+      <div class="group-stat"><b>${row.online}</b> / ${row.total} 在线</div>
+      <div class="group-stat"><b>${row.alerts}</b> 条告警</div>
+      <div class="group-rate ${level}"><span style="width:${pct}%"></span></div>
+    </div>`;
+  }).join('')}</div>`;
 }
 
 function moduleBodyHtml(m) {
@@ -669,21 +861,33 @@ function moduleBodyHtml(m) {
     case 'deviceStatus': return deviceStatusHtml(m);
     case 'deviceAlerts': return deviceAlertsHtml(m);
     case 'itemValue': return itemValueHtml(m);
-    case 'hostMetrics': return hostMetricsHtml(m);
+    case 'hostMetrics': {
+      const ids = moduleHostIds(m);
+      if (!ids.length) return hostMetricsHtml(m);
+      if (ids.length === 1) return hostMetricsHtml(Object.assign({}, m, { hostid: ids[0] }));
+      return hostMetricsCompareHtml(m);
+    }
+    case 'topUsage': return topUsageHtml(m);
+    case 'groupHealth': return groupHealthHtml(m);
     default: return '<div class="empty">未知模块</div>';
   }
 }
 
 function moduleConfigHtml(m) {
   const deviceOptions = state.devices.map((h) => `<option value="${esc(h.id)}" ${m.hostid === h.id ? 'selected' : ''}>${esc(h.name)}</option>`).join('');
+  if (m.type === 'kpi') {
+    const metrics = [
+      ['total', '纳管设备'], ['online', '在线设备'], ['alerts', '当前告警'], ['critical', '严重及以上']
+    ];
+    return `<label class="module-config"><span>指标</span><select data-config="metric" data-id="${esc(m.id)}">${metrics.map(([v, l]) => `<option value="${v}" ${m.metric === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+  }
   if (m.type === 'recentAlerts') {
     const limits = [5, 10, 20, 50, 100];
     return `<div class="module-config-row">
       <label class="module-config"><span>显示</span><select data-config="alertLimit" data-id="${esc(m.id)}">${limits.map((n) => `<option value="${n}" ${(Number(m.alertLimit) || 5) === n ? 'selected' : ''}>${n} 条</option>`).join('')}</select></label>
-      <label class="module-config"><span>高度</span><input type="number" class="config-number" min="200" max="1200" step="20" value="${Number(m.alertHeight) || 360}" data-height="${esc(m.id)}" title="告警框高度（像素），也可拖动卡片右下角调整"> px</label>
     </div>`;
   }
-  if (m.type === 'deviceStatus' || m.type === 'deviceAlerts' || m.type === 'hostMetrics') {
+  if (m.type === 'deviceStatus' || m.type === 'deviceAlerts') {
     return `<label class="module-config"><span>设备</span><select data-config="hostid" data-id="${esc(m.id)}"><option value="">请选择</option>${deviceOptions}</select></label>`;
   }
   if (m.type === 'itemValue') {
@@ -691,6 +895,31 @@ function moduleConfigHtml(m) {
     return `<div class="module-config-row">
       <label class="module-config"><span>设备</span><select data-config="hostid" data-id="${esc(m.id)}"><option value="">请选择</option>${deviceOptions}</select></label>
       <label class="module-config"><span>监控项</span><select data-config="itemid" data-id="${esc(m.id)}"><option value="">请选择</option>${items.map((i) => `<option value="${esc(i.id)}" ${m.itemid === i.id ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</select></label>
+    </div>`;
+  }
+  if (m.type === 'hostMetrics') {
+    const ids = moduleHostIds(m);
+    const keys = moduleSelectedMetrics(m);
+    const picks = state.devices.map((h) => `<label class="host-pick">
+      <input type="checkbox" data-config-host="${esc(h.id)}" data-id="${esc(m.id)}" ${ids.includes(String(h.id)) ? 'checked' : ''}>
+      <span class="host-pick-name" title="${esc(h.name)}">${esc(h.name)}</span>
+    </label>`).join('');
+    const chips = METRIC_OPTIONS.map((o) => `<label class="metric-chip ${keys.includes(o.key) ? 'on' : ''}">
+      <input type="checkbox" data-config-metric="${o.key}" data-id="${esc(m.id)}" ${keys.includes(o.key) ? 'checked' : ''}>
+      <span>${esc(o.label)}</span></label>`).join('');
+    return `<div class="module-config-row module-config-wide">
+      <div class="module-config"><span>主机（可多选）</span>
+        <div class="host-pick-list" data-config="hostids" data-id="${esc(m.id)}">${picks}</div></div>
+      <div class="module-config"><span>对比参数</span><div class="metric-chips">${chips}</div></div>
+    </div>`;
+  }
+  if (m.type === 'topUsage') {
+    const limits = [5, 8, 10, 15, 20];
+    return `<div class="module-config-row">
+      <label class="module-config"><span>参数</span><select data-config="metricKey" data-id="${esc(m.id)}">
+        <option value="cpu" ${m.metricKey !== 'memory' ? 'selected' : ''}>CPU 使用率</option>
+        <option value="memory" ${m.metricKey === 'memory' ? 'selected' : ''}>内存使用率</option></select></label>
+      <label class="module-config"><span>条数</span><select data-config="topLimit" data-id="${esc(m.id)}">${limits.map((n) => `<option value="${n}" ${(Number(m.topLimit) || 8) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     </div>`;
   }
   return '';
@@ -705,25 +934,30 @@ function renderDash() {
   grid.innerHTML = state.modules.map((m) => {
     const navTarget = m.type === 'kpi' ? (kpiNav[m.metric] || '') : (simpleNav[m.type] || '');
     const navAttr = !state.editing && navTarget ? ` data-nav="${esc(navTarget)}" role="button" tabindex="0"` : '';
-    const alertBox = m.type === 'recentAlerts';
-    const bodyStyle = alertBox && Number(m.alertHeight) > 0
-      ? ` style="height:${Math.max(200, Math.min(1200, Number(m.alertHeight)))}px"` : '';
-    return `<div class="dash-module span-${esc(m.size)} ${state.editing ? 'editing' : ''} ${state.dragOverId === m.id ? 'drag-over' : ''} ${alertBox ? 'resizable' : ''}" data-id="${esc(m.id)}"${navAttr}>
+    const span = moduleSpan(m);
+    const height = moduleHeight(m);
+    const bodyStyle = height ? ` style="height:${height}px"` : '';
+    const sizeClass = `span-${esc(m.size || 'medium')}`;
+    return `<div class="dash-module ${sizeClass} ${state.editing ? 'editing' : ''} ${state.dragOverId === m.id ? 'drag-over' : ''}" data-id="${esc(m.id)}" style="grid-column: span ${span}"${navAttr}>
       <div class="module-head">
         <span class="module-title">${esc(m.title || MODULE_CATALOG[m.type] || '模块')}</span>
         ${state.editing ? `<div class="module-edit-tools">
-          <span class="drag-handle" draggable="true" data-drag="${esc(m.id)}" title="按住拖动排序">⋮⋮</span>
-          <select class="size-select" data-size="${esc(m.id)}" title="模块大小">
+          <span class="drag-handle" data-drag="${esc(m.id)}" title="按住拖动排序">⋮⋮</span>
+          <label class="module-config compact" title="模块宽度（占用的栅格列数）"><span>宽</span>
+            <input type="number" class="config-number" min="3" max="12" step="1" value="${span}" data-span="${esc(m.id)}"></label>
+          <label class="module-config compact" title="模块高度（像素），也可拖动右下角手柄调整"><span>高</span>
+            <input type="number" class="config-number" min="120" max="1600" step="20" value="${height || 300}" data-height="${esc(m.id)}"></label>
+          <select class="size-select" data-size="${esc(m.id)}" title="模块大小预设">
             <option value="small" ${m.size === 'small' ? 'selected' : ''}>小</option>
             <option value="medium" ${m.size === 'medium' ? 'selected' : ''}>中</option>
             <option value="large" ${m.size === 'large' ? 'selected' : ''}>大</option>
           </select>
+          <button class="mini-btn" type="button" data-module-config="${esc(m.id)}" title="打开配置面板：内容与参数">配置</button>
           <button class="remove-module" data-remove="${esc(m.id)}" title="移除模块">×</button>
-          ${moduleConfigHtml(m)}
         </div>` : ''}
       </div>
-      <div class="module-body ${flushTypes.includes(m.type) ? 'flush' : ''} ${alertBox ? 'alert-body' : ''}"${bodyStyle}>${moduleBodyHtml(m)}</div>
-      ${alertBox && state.editing ? `<div class="resize-handle" data-resize="${esc(m.id)}" title="上下拖动调整告警框高度">↕</div>` : ''}
+      <div class="module-body ${flushTypes.includes(m.type) ? 'flush' : ''} ${m.type === 'recentAlerts' ? 'alert-body' : ''}"${bodyStyle}>${moduleBodyHtml(m)}</div>
+      ${state.editing ? `<div class="resize-handle" data-resize="${esc(m.id)}" title="拖动调整模块宽高">⤡</div>` : ''}
     </div>`;
   }).join('');
 
@@ -780,34 +1014,62 @@ async function loadHostMetrics(hostIds, force) {
 /** 拉取「主机监控」模块所需的主机指标 */
 async function loadModuleMetrics() {
   const ids = state.modules
-    .filter((m) => m.type === 'hostMetrics' && m.hostid)
-    .map((m) => String(m.hostid))
+    .filter((m) => m.type === 'hostMetrics')
+    .flatMap((m) => moduleHostIds(m))
     .filter((id) => !state.hostMetrics[id]);
   if (ids.length) await loadHostMetrics([...new Set(ids)]);
+  // 「资源占用榜」需要全部主机的指标才能排序
+  if (state.modules.some((m) => m.type === 'topUsage')) await loadHostMetrics([], true);
 }
 
 function toggleEditMode() {
   state.editing = !state.editing;
   $('customizeBtn').textContent = state.editing ? '完成编辑' : '自定义布局';
   $('dashEditor').hidden = !state.editing;
-  $('dashHint').textContent = state.editing ? '编辑中：拖动排序 · 设置大小与内容 · 拖动「最近告警」右下角调整高度' : '点击模块可跳转到对应功能页';
+  $('dashHint').textContent = state.editing
+    ? '编辑中：拖动 ⋮⋮ 排序 · 拖右下角手柄调整宽高 · 也可用「宽 / 高」输入框精确设置 · 点击「添加模块」可配置多主机对比'
+    : '点击模块可跳转到对应功能页';
   if (!state.editing) saveLayout();
+  if (state.editing) renderModulePalette();
   renderDash();
+}
+
+/** 「添加模块」面板：卡片式模块目录 */
+function renderModulePalette() {
+  const palette = $('modulePalette');
+  if (!palette) return;
+  palette.innerHTML = Object.keys(MODULE_CATALOG).map((type) => `
+    <div class="palette-card" data-palette-type="${esc(type)}">
+      <div class="palette-card-main">
+        <span class="palette-card-title">${esc(MODULE_CATALOG[type])}</span>
+        <span class="palette-card-hint">${esc(MODULE_HINTS[type] || '')}</span>
+      </div>
+      <div class="palette-card-actions">
+        <button class="mini-btn" type="button" data-add="${esc(type)}">添加</button>
+        <button class="mini-btn primary" type="button" data-add-config="${esc(type)}">配置</button>
+      </div>
+    </div>`).join('');
 }
 
 function addModule(type) {
   snapshotLayout();
   const m = {
     id: 'm' + Date.now().toString(36), type,
-    size: type === 'clock' ? 'small' : 'medium',
+    size: type === 'clock' || type === 'kpi' ? 'small' : 'medium',
+    span: type === 'clock' || type === 'kpi' ? 3 : 6,
     title: MODULE_CATALOG[type] || '模块',
-    ...(type === 'recentAlerts' ? { alertLimit: 5, alertHeight: 360 } : {})
+    ...(type === 'recentAlerts' ? { alertLimit: 5, height: 360 } : {})
   };
+  if (type === 'hostMetrics') m.hostids = [];
+  if (type === 'hostMetrics') m.metrics = [];
+  if (type === 'itemValue') m.metrics = [];
+  if (type === 'topUsage') { m.metricKey = 'cpu'; m.topLimit = 8; }
   state.modules.push(m);
   saveLayout();
   renderDash();
-  // 「主机监控」模块需要该主机的资源指标，等用户选定设备后再拉取
-  if (type === 'hostMetrics') toast('已添加「主机监控」模块，请在标题栏选择要监控的设备');
+  if (type === 'hostMetrics') toast('已添加「主机监控」模块，请在标题栏选择要监控的主机与参数');
+  else if (type === 'itemValue') toast('已添加「监控项数值」模块，请选择设备与监控项');
+  else toast(`已添加「${MODULE_CATALOG[type] || '模块'}」模块`);
 }
 
 function removeModule(id) {
@@ -816,6 +1078,187 @@ function removeModule(id) {
   delete state.moduleItems[id];
   saveLayout();
   renderDash();
+}
+
+/* ---------- 添加 / 配置模块弹窗 ---------- */
+
+/** 新建模块时的默认配置 */
+function moduleDraftDefaults(type) {
+  const base = {
+    type,
+    title: MODULE_CATALOG[type] || '模块',
+    size: type === 'clock' || type === 'kpi' ? 'small' : 'medium',
+    span: type === 'clock' || type === 'kpi' ? 3 : 6,
+    height: 0
+  };
+  if (type === 'kpi') base.metric = 'total';
+  if (type === 'recentAlerts') { base.alertLimit = 5; base.height = 360; }
+  if (type === 'hostMetrics') { base.hostids = []; base.metrics = []; }
+  if (type === 'topUsage') { base.metricKey = 'cpu'; base.topLimit = 8; }
+  return base;
+}
+
+/** 打开模块配置弹窗：moduleId 为空表示新增 */
+function openModuleModal(type, moduleId) {
+  const existing = moduleId ? state.modules.find((m) => m.id === moduleId) : null;
+  state.moduleDraft = existing
+    ? JSON.parse(JSON.stringify(existing))
+    : moduleDraftDefaults(type);
+  state.moduleDraft.__editing = Boolean(existing);
+  delete state.moduleItems['__draft__'];
+  renderModuleModal();
+  const modal = $('moduleModal');
+  if (modal) modal.hidden = false;
+  const title = $('draftTitle');
+  if (title && typeof title.focus === 'function') {
+    try { title.focus(); title.select && title.select(); } catch (_) {}
+  }
+  // 「监控项数值」需要先拿到该设备的监控项列表
+  const draft = state.moduleDraft;
+  if (draft && draft.type === 'itemValue' && draft.hostid) {
+    const hostid = draft.hostid;
+    Promise.resolve(api(`/api/items?hostid=${encodeURIComponent(hostid)}`))
+      .then((list) => { state.moduleItems['__draft__'] = list || []; if (state.moduleDraft) renderModuleModal(); })
+      .catch(() => { state.moduleItems['__draft__'] = []; });
+  }
+}
+
+function closeModuleModal() {
+  const modal = $('moduleModal');
+  if (modal) modal.hidden = true;
+  state.moduleDraft = null;
+}
+
+function renderModuleModal() {
+  const draft = state.moduleDraft;
+  const body = $('moduleModalBody');
+  if (!draft || !body) return;
+  const type = draft.type;
+  const devices = state.devices;
+  const deviceOptions = devices.map((h) => `<option value="${esc(h.id)}" ${String(draft.hostid) === String(h.id) ? 'selected' : ''}>${esc(h.name)} · ${esc(displayIpOf(h))}</option>`).join('');
+  const metrics = moduleSelectedMetrics(draft);
+  const metricChips = METRIC_OPTIONS.map((o) => `<label class="metric-chip ${metrics.includes(o.key) ? 'on' : ''}">
+    <input type="checkbox" data-draft-metric="${o.key}" ${metrics.includes(o.key) ? 'checked' : ''}><span>${esc(o.label)}</span></label>`).join('');
+  const items = state.moduleItems[draft.id] || state.moduleItems['__draft__'] || [];
+  const itemOptions = items.map((i) => `<option value="${esc(i.id)}" ${draft.itemid === i.id ? 'selected' : ''}>${esc(i.name)}</option>`).join('');
+
+  const typeFields = [];
+  if (type === 'kpi') {
+    typeFields.push(`<label class="field"><span>指标</span><select class="select" id="draftKpi">
+      <option value="total" ${draft.metric === 'total' ? 'selected' : ''}>纳管设备</option>
+      <option value="online" ${draft.metric === 'online' ? 'selected' : ''}>在线设备</option>
+      <option value="alerts" ${draft.metric === 'alerts' ? 'selected' : ''}>当前告警</option>
+      <option value="critical" ${draft.metric === 'critical' ? 'selected' : ''}>严重及以上</option></select></label>`);
+  }
+  if (type === 'recentAlerts') {
+    typeFields.push(`<label class="field"><span>显示条数</span><select class="select" id="draftAlertLimit">
+      ${[5, 10, 20, 50, 100].map((n) => `<option value="${n}" ${(Number(draft.alertLimit) || 5) === n ? 'selected' : ''}>${n} 条</option>`).join('')}</select></label>`);
+  }
+  if (type === 'deviceStatus' || type === 'deviceAlerts') {
+    typeFields.push(`<label class="field"><span>设备</span><select class="select" id="draftHost"><option value="">请选择</option>${deviceOptions}</select></label>`);
+  }
+  if (type === 'itemValue') {
+    typeFields.push(`<label class="field"><span>设备</span><select class="select" id="draftHost"><option value="">请选择</option>${deviceOptions}</select></label>`);
+    typeFields.push(`<label class="field"><span>监控项</span><select class="select" id="draftItem"><option value="">请选择</option>${itemOptions}</select></label>`);
+  }
+  if (type === 'hostMetrics') {
+    const selected = new Set((draft.hostids || []).map(String));
+    const picks = devices.length
+      ? devices.map((h) => `<label class="host-pick">
+          <input type="checkbox" data-draft-host="${esc(h.id)}" ${selected.has(String(h.id)) ? 'checked' : ''}>
+          <span class="host-pick-name" title="${esc(h.name)}">${esc(h.name)}</span>
+          <span class="host-pick-ip">${esc(displayIpOf(h))}</span>
+        </label>`).join('')
+      : '<div class="host-pick-empty">暂无设备，请先在设备页纳管主机</div>';
+    typeFields.push(`<div class="field field-full"><span>对比主机（可多选）</span>
+      <div class="host-pick-list" id="draftHosts">${picks}</div>
+      <span class="field-tip">勾选 2–8 台主机横向对比；不勾选则该模块留空待配置</span></div>`);
+    typeFields.push(`<div class="field field-full"><span>对比参数</span><div class="metric-chips">${metricChips}</div>
+      <span class="field-tip">勾选需要横向对比的参数；一个都不勾选则展示全部四项</span></div>`);
+  }
+  if (type === 'topUsage') {
+    typeFields.push(`<label class="field"><span>排序参数</span><select class="select" id="draftMetricKey">
+      <option value="cpu" ${draft.metricKey !== 'memory' ? 'selected' : ''}>CPU 使用率</option>
+      <option value="memory" ${draft.metricKey === 'memory' ? 'selected' : ''}>内存使用率</option></select></label>`);
+    typeFields.push(`<label class="field"><span>显示条数</span><select class="select" id="draftTopLimit">
+      ${[5, 8, 10, 15, 20].map((n) => `<option value="${n}" ${(Number(draft.topLimit) || 8) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`);
+  }
+
+  body.innerHTML = `
+    <div class="modal-note draft-note">${esc(MODULE_HINTS[type] || '')}</div>
+    <div class="form-grid">
+      <label class="field"><span>模块标题</span><input id="draftTitle" type="text" value="${esc(draft.title || '')}"></label>
+      <label class="field"><span>宽度（栅格列数）</span><input id="draftSpan" type="number" min="3" max="12" step="1" value="${moduleSpan(draft)}"></label>
+      <label class="field"><span>高度（像素，0 = 自适应）</span><input id="draftHeight" type="number" min="0" max="1600" step="20" value="${moduleHeight(draft)}"></label>
+      ${typeFields.join('')}
+    </div>`;
+}
+
+/** 读取弹窗中的配置 */
+function collectModuleDraft() {
+  const draft = state.moduleDraft;
+  if (!draft) return null;
+  const read = (id) => $(id);
+  const title = read('draftTitle');
+  if (title) draft.title = String(title.value || '').trim() || draft.title;
+  const span = read('draftSpan');
+  if (span) draft.span = Math.max(3, Math.min(12, Math.round(Number(span.value) || draft.span || 6)));
+  const height = read('draftHeight');
+  if (height) draft.height = Math.max(0, Math.min(1600, Math.round(Number(height.value) || 0)));
+  const host = read('draftHost');
+  if (host) draft.hostid = host.value;
+  const hosts = read('draftHosts');
+  if (hosts) {
+    const picked = [];
+    if (typeof hosts.querySelectorAll === 'function') {
+      for (const cb of hosts.querySelectorAll('[data-draft-host]')) {
+        if (cb.checked) picked.push(String(cb.dataset.draftHost));
+      }
+    }
+    draft.hostids = picked.filter(Boolean);
+  }
+  const item = read('draftItem');
+  if (item) draft.itemid = item.value;
+  const kpi = read('draftKpi');
+  if (kpi) draft.metric = kpi.value;
+  const limit = read('draftAlertLimit');
+  if (limit) draft.alertLimit = Number(limit.value) || 5;
+  const key = read('draftMetricKey');
+  if (key) draft.metricKey = key.value;
+  const top = read('draftTopLimit');
+  if (top) draft.topLimit = Number(top.value) || 8;
+  const metrics = [];
+  if (typeof document.querySelectorAll === 'function') {
+    for (const cb of document.querySelectorAll('[data-draft-metric]')) {
+      if (cb.checked) metrics.push(cb.dataset.draftMetric);
+    }
+  }
+  draft.metrics = metrics;
+  return draft;
+}
+
+/** 保存模块配置：新增或更新 */
+function submitModuleModal() {
+  const draft = collectModuleDraft();
+  if (!draft) return;
+  const editing = Boolean(draft.__editing);
+  delete draft.__editing;
+  if (editing) {
+    const target = state.modules.find((x) => x.id === draft.id);
+    if (target) {
+      snapshotLayout();
+      Object.assign(target, draft);
+    }
+  } else {
+    snapshotLayout();
+    draft.id = 'm' + Date.now().toString(36);
+    state.modules.push(draft);
+  }
+  saveLayout();
+  closeModuleModal();
+  renderDash();
+  Promise.resolve(loadModuleMetrics()).then(() => renderDash());
+  toast(editing ? '模块配置已更新' : `已添加「${draft.title}」模块`);
 }
 
 function startClockTicker() {
@@ -3984,30 +4427,127 @@ function bindEvents() {
   });
   $('undoLayoutBtn').addEventListener('click', undoLayout);
   $('modulePalette').addEventListener('click', (event) => {
-    const btn = event.target.closest('[data-add]');
-    if (btn) addModule(btn.dataset.add);
+    const quick = event.target.closest('[data-add]');
+    if (quick) { addModule(quick.dataset.add); return; }
+    const cfg = event.target.closest('[data-add-config]');
+    if (cfg) openModuleModal(cfg.dataset.addConfig);
   });
+
+  // 左侧页签栏收起 / 展开
+  const sidebarToggle = $('sidebarToggle');
+  if (sidebarToggle) sidebarToggle.addEventListener('click', () => toggleSidebar());
+
+  // 模块配置弹窗
+  const moduleModal = $('moduleModal');
+  if (moduleModal) {
+    moduleModal.addEventListener('click', (event) => {
+      if (event.target === moduleModal) closeModuleModal();
+    });
+  }
+  const closeModuleModalBtn = $('closeModuleModal');
+  if (closeModuleModalBtn) closeModuleModalBtn.addEventListener('click', closeModuleModal);
+  const cancelModuleModalBtn = $('cancelModuleModal');
+  if (cancelModuleModalBtn) cancelModuleModalBtn.addEventListener('click', closeModuleModal);
+  const submitModuleModalBtn = $('submitModuleModal');
+  if (submitModuleModalBtn) submitModuleModalBtn.addEventListener('click', submitModuleModal);
+
+  // 弹窗内选择设备后，实时拉取该设备的监控项
+  const moduleModalBody = $('moduleModalBody');
+  if (moduleModalBody) {
+    moduleModalBody.addEventListener('change', async (event) => {
+      const host = event.target.closest('#draftHost');
+      if (!host) return;
+      if (state.moduleDraft) state.moduleDraft.hostid = host.value;
+      if (state.moduleDraft && state.moduleDraft.type === 'itemValue' && host.value) {
+        try {
+          const list = await api(`/api/items?hostid=${encodeURIComponent(host.value)}`);
+          state.moduleItems['__draft__'] = list;
+        } catch (_) {
+          state.moduleItems['__draft__'] = [];
+        }
+        renderModuleModal();
+      }
+    });
+  }
 
   const dashGrid = $('dashGrid');
   dashGrid.addEventListener('click', (event) => {
     const remove = event.target.closest('[data-remove]');
-    if (remove) removeModule(remove.dataset.remove);
+    if (remove) { removeModule(remove.dataset.remove); return; }
+    const config = event.target.closest('[data-module-config]');
+    if (config) {
+      const m = state.modules.find((x) => x.id === config.dataset.moduleConfig);
+      if (m) openModuleModal(m.type, m.id);
+    }
   });
   dashGrid.addEventListener('change', async (event) => {
     const size = event.target.closest('[data-size]');
     if (size) {
       const m = state.modules.find((x) => x.id === size.dataset.size);
-      if (m && m.size !== size.value) { snapshotLayout(); m.size = size.value; saveLayout(); renderDash(); }
+      if (m && m.size !== size.value) {
+        snapshotLayout();
+        m.size = size.value;
+        m.span = MODULE_SPANS[size.value] || moduleSpan(m);
+        saveLayout();
+        renderDash();
+      }
+      return;
+    }
+    const spanInput = event.target.closest('[data-span]');
+    if (spanInput) {
+      const m = state.modules.find((x) => x.id === spanInput.dataset.span);
+      const next = Math.max(3, Math.min(12, Math.round(Number(spanInput.value) || 6)));
+      if (m && moduleSpan(m) !== next) {
+        snapshotLayout();
+        m.span = next;
+        spanInput.value = next;
+        saveLayout();
+        renderDash();
+      }
       return;
     }
     const heightInput = event.target.closest('[data-height]');
     if (heightInput) {
       const m = state.modules.find((x) => x.id === heightInput.dataset.height);
-      const value = Math.max(200, Math.min(1200, Number(heightInput.value) || 360));
-      if (m && m.alertHeight !== value) {
+      const value = Math.max(120, Math.min(1600, Math.round(Number(heightInput.value) || 300)));
+      if (m && moduleHeight(m) !== value) {
         snapshotLayout();
-        m.alertHeight = value;
+        m.height = value;
+        if (m.type === 'recentAlerts') m.alertHeight = value;
         heightInput.value = value;
+        saveLayout();
+        renderDash();
+      }
+      return;
+    }
+    const hostCheck = event.target.closest('[data-config-host]');
+    if (hostCheck) {
+      const m = state.modules.find((x) => x.id === hostCheck.dataset.id);
+      if (!m) return;
+      const picked = [];
+      dashGrid.querySelectorAll(`[data-config-host][data-id="${m.id}"]`).forEach((cb) => {
+        if (cb.checked) picked.push(String(cb.dataset.configHost));
+      });
+      if (picked.join() !== moduleHostIds(m).join()) {
+        snapshotLayout();
+        m.hostids = picked;
+        saveLayout();
+        renderDash();
+        if (picked.length) loadHostMetrics(picked, true).then(() => renderDash());
+      }
+      return;
+    }
+    const metricChip = event.target.closest('[data-config-metric]');
+    if (metricChip) {
+      const m = state.modules.find((x) => x.id === metricChip.dataset.id);
+      if (!m) return;
+      const keys = new Set(moduleSelectedMetrics(m));
+      if (metricChip.checked) keys.add(metricChip.dataset.configMetric);
+      else keys.delete(metricChip.dataset.configMetric);
+      const next = [...keys].filter((k) => METRIC_OPTIONS.some((o) => o.key === k));
+      if (next.join() !== moduleSelectedMetrics(m).join()) {
+        snapshotLayout();
+        m.metrics = next;
         saveLayout();
         renderDash();
       }
@@ -4023,17 +4563,18 @@ function bindEvents() {
       snapshotLayout();
       m.alertLimit = next;
       // 扩容时同步放大可视高度，超出部分在框内滚动
-      if (next > 5 && Number(m.alertHeight) < next * 56) {
-        m.alertHeight = Math.min(1200, Math.max(360, next * 56));
+      if (next > 5 && moduleHeight(m) < next * 56) {
+        m.height = Math.min(1600, Math.max(360, next * 56));
+        if (m.type === 'recentAlerts') m.alertHeight = m.height;
       }
       saveLayout();
       await loadAll(false);
       toast(`最近告警显示上限已调整为 ${next} 条`);
       return;
     }
-    if (m[config.dataset.config] !== config.value) snapshotLayout();
-    m[config.dataset.config] = config.value;
     if (config.dataset.config === 'hostid') {
+      if (m[config.dataset.config] !== config.value) snapshotLayout();
+      m[config.dataset.config] = config.value;
       m.itemid = '';
       if (m.type === 'itemValue' && config.value) {
         try { state.moduleItems[m.id] = await api(`/api/items?hostid=${encodeURIComponent(config.value)}`); }
@@ -4043,97 +4584,137 @@ function bindEvents() {
       if (m.type === 'hostMetrics' && config.value) {
         await loadHostMetrics([String(config.value)], true);
       }
+      saveLayout();
+      renderDash();
+      return;
     }
+    if (m[config.dataset.config] !== config.value) snapshotLayout();
+    m[config.dataset.config] = config.value;
     saveLayout();
     renderDash();
   });
 
-  let draggingId = null;
-  // 拖拽只从手柄发起，避免与模块内的 select / button 交互冲突
-  dashGrid.addEventListener('dragstart', (event) => {
+  /* ---- 模块拖动：指针事件 + 实时预览，比原生 HTML5 拖放更顺滑 ---- */
+  let dragState = null;
+  const clearDragStyles = () => {
+    dashGrid.querySelectorAll('.dash-module.dragging').forEach((el) => {
+      el.classList.remove('dragging');
+      el.style.transform = '';
+      el.style.zIndex = '';
+    });
+    dashGrid.querySelectorAll('.dash-module.drop-target').forEach((el) => el.classList.remove('drop-target'));
+    document.body.classList.remove('dash-dragging');
+  };
+  dashGrid.addEventListener('pointerdown', (event) => {
     const handle = event.target.closest('[data-drag]');
-    if (!handle || !state.editing) return;
-    draggingId = handle.dataset.drag;
-    const node = handle.closest('.dash-module');
-    if (node) node.classList.add('dragging');
-    if (event.dataTransfer) {
-      event.dataTransfer.effectAllowed = 'move';
-      // Chromium 必须设置数据，否则拖拽不会真正启动
-      event.dataTransfer.setData('text/plain', draggingId);
-    }
-  });
-  dashGrid.addEventListener('dragend', () => {
-    document.querySelectorAll('.dash-module.dragging').forEach((el) => el.classList.remove('dragging'));
-    document.querySelectorAll('.dash-module.drag-over').forEach((el) => el.classList.remove('drag-over'));
-    state.dragOverId = null;
-    draggingId = null;
-  });
-  dashGrid.addEventListener('dragover', (event) => {
-    if (!state.editing || !draggingId) return;
+    if (!handle || !state.editing || event.button !== 0) return;
+    const card = handle.closest('.dash-module');
+    if (!card) return;
     event.preventDefault();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-    const node = event.target.closest('.dash-module');
-    const overId = node && node.dataset.id !== draggingId ? node.dataset.id : null;
-    if (overId !== state.dragOverId) {
-      state.dragOverId = overId;
-      document.querySelectorAll('.dash-module.drag-over').forEach((el) => el.classList.remove('drag-over'));
-      if (overId && node) node.classList.add('drag-over');
+    const rect = card.getBoundingClientRect();
+    dragState = {
+      id: handle.dataset.drag,
+      card,
+      startX: event.clientX,
+      startY: event.clientY,
+      width: rect.width,
+      moved: false,
+      overId: null
+    };
+    card.classList.add('dragging');
+    document.body.classList.add('dash-dragging');
+  });
+  window.addEventListener('pointermove', (event) => {
+    if (!dragState) return;
+    const dx = event.clientX - dragState.startX;
+    const dy = event.clientY - dragState.startY;
+    if (!dragState.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+    dragState.moved = true;
+    const card = dragState.card;
+    card.style.transform = `translate(${dx}px, ${dy}px)`;
+    card.style.zIndex = '30';
+    // 命中检测：鼠标落在哪张卡片上，就插入到它之前
+    let target = null;
+    dashGrid.querySelectorAll('.dash-module').forEach((el) => {
+      if (el === card) return;
+      const r = el.getBoundingClientRect();
+      if (event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom) target = el;
+    });
+    const overId = target ? target.dataset.id : null;
+    if (overId !== dragState.overId) {
+      dragState.overId = overId;
+      dashGrid.querySelectorAll('.dash-module.drop-target').forEach((el) => el.classList.remove('drop-target'));
+      if (target) target.classList.add('drop-target');
     }
   });
-  dashGrid.addEventListener('drop', (event) => {
-    if (!state.editing || !draggingId) return;
-    event.preventDefault();
-    const node = event.target.closest('.dash-module');
-    const toId = node ? node.dataset.id : null;
-    const from = state.modules.findIndex((m) => m.id === draggingId);
-    const to = state.modules.findIndex((m) => m.id === toId);
-    if (from >= 0 && to >= 0 && from !== to) {
-      snapshotLayout();
-      const [moved] = state.modules.splice(from, 1);
-      state.modules.splice(to, 0, moved);
-      saveLayout();
-      renderDash();
-      toast('布局顺序已调整，可用「撤销上一步」回退');
-    }
-    draggingId = null;
-    state.dragOverId = null;
+  window.addEventListener('pointerup', () => {
+    if (!dragState) return;
+    const { id, overId, moved, card } = dragState;
+    dragState = null;
+    clearDragStyles();
+    if (!moved || !overId || overId === id) return;
+    const from = state.modules.findIndex((x) => x.id === id);
+    const to = state.modules.findIndex((x) => x.id === overId);
+    if (from < 0 || to < 0) return;
+    snapshotLayout();
+    const [movedModule] = state.modules.splice(from, 1);
+    state.modules.splice(to, 0, movedModule);
+    saveLayout();
+    renderDash();
+    toast('布局顺序已调整，可用「撤销上一步」回退');
   });
 
-  // 「最近告警」框高度拖拽：编辑模式下按住卡片右下角手柄上下拖动
+  /* ---- 模块宽高调整：拖右下角手柄，横拖改列数、竖拖改高度 ---- */
   let resizeState = null;
-  dashGrid.addEventListener('mousedown', (event) => {
+  dashGrid.addEventListener('pointerdown', (event) => {
     const handle = event.target.closest('[data-resize]');
     if (!handle || !state.editing) return;
     const m = state.modules.find((x) => x.id === handle.dataset.resize);
     const card = handle.closest('.dash-module');
     if (!m || !card) return;
     event.preventDefault();
+    const gridRect = dashGrid.getBoundingClientRect();
+    const colWidth = (gridRect.width - 16 * 11) / 12;
     resizeState = {
       id: m.id,
+      startX: event.clientX,
       startY: event.clientY,
-      startHeight: Number(m.alertHeight) || card.getBoundingClientRect().height,
+      startSpan: moduleSpan(m),
+      startHeight: moduleHeight(m) || card.getBoundingClientRect().height,
+      colWidth: Math.max(40, colWidth),
       before: JSON.stringify(state.modules),
       changed: false
     };
     document.body.classList.add('resizing');
   });
-  window.addEventListener('mousemove', (event) => {
+  window.addEventListener('pointermove', (event) => {
     if (!resizeState) return;
-    const next = Math.max(200, Math.min(1200, Math.round(resizeState.startHeight + event.clientY - resizeState.startY)));
+    const dx = event.clientX - resizeState.startX;
+    const dy = event.clientY - resizeState.startY;
+    const span = Math.max(3, Math.min(12, Math.round(resizeState.startSpan + dx / (resizeState.colWidth + 16))));
+    const height = Math.max(120, Math.min(1600, Math.round(resizeState.startHeight + dy)));
     const m = state.modules.find((x) => x.id === resizeState.id);
-    if (!m || Number(m.alertHeight) === next) return;
-    m.alertHeight = next;
-    resizeState.changed = true;
+    if (!m) return;
+    if (moduleSpan(m) !== span) { m.span = span; resizeState.changed = true; }
+    if (moduleHeight(m) !== height) { m.height = height; resizeState.changed = true; }
+    if (!resizeState.changed) return;
     const card = dashGrid.querySelector(`.dash-module[data-id="${m.id}"]`);
-    const body = card && card.querySelector('.module-body');
-    if (body) body.style.height = `${next}px`;
+    if (card) {
+      card.style.gridColumn = `span ${span}`;
+      const body = card.querySelector('.module-body');
+      if (body) body.style.height = `${height}px`;
+    }
+    const spanInput = dashGrid.querySelector(`[data-span="${m.id}"]`);
+    if (spanInput) spanInput.value = span;
+    const heightInput = dashGrid.querySelector(`[data-height="${m.id}"]`);
+    if (heightInput) heightInput.value = height;
   });
-  window.addEventListener('mouseup', () => {
+  window.addEventListener('pointerup', () => {
     if (!resizeState) return;
     if (resizeState.changed) {
       snapshotLayout(resizeState.before);
       saveLayout();
-      toast('告警框高度已调整，可继续拖动或撤销');
+      toast('模块尺寸已调整，可继续拖动或撤销');
     }
     resizeState = null;
     document.body.classList.remove('resizing');
@@ -4809,6 +5390,7 @@ function bindEvents() {
   try { savedTheme = localStorage.getItem('jiankong-theme') || 'blue'; } catch (_) {}
   applyTheme(savedTheme);
   renderThemeGrid();
+  initSidebar();
   bindEvents();
   syncDeviceMode();
   startClockTicker();

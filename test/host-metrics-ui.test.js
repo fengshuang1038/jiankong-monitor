@@ -259,7 +259,7 @@ check('设备表格含「带外监控」列', () => {
   return head.includes('>带外监控<') && head.includes('hw-col');
 });
 check('调色板提供「主机监控」入口', () => {
-  return html.includes('data-add="hostMetrics"') && html.includes('＋ 主机监控');
+  return html.includes('id="modulePalette"') && html.includes('id="moduleModal"');
 });
 
 console.log('=== 加载 app.js ===');
@@ -379,13 +379,59 @@ check('模块展示主机名与地址', () => {
   const htmlOut = run('hostMetricsHtml({ id: "m1", hostid: "2002" })');
   return htmlOut.includes('应用服务器') && htmlOut.includes('171.12.10.2');
 });
-check('模块配置含设备下拉框', () => {
-  const htmlOut = run('moduleConfigHtml({ id: "m1", type: "hostMetrics", hostid: "2002" })');
-  return htmlOut.includes('data-config="hostid"') && htmlOut.includes('应用服务器');
+check('模块配置含主机多选清单', () => {
+  const htmlOut = run('moduleConfigHtml({ id: "m1", type: "hostMetrics", hostids: ["2002"], metrics: ["cpu"] })');
+  return htmlOut.includes('data-config-host="2002"') && htmlOut.includes('应用服务器')
+    && htmlOut.includes('host-pick-list');
+});
+check('模块配置含对比参数 chips', () => {
+  const htmlOut = run('moduleConfigHtml({ id: "m1", type: "hostMetrics", hostids: ["2002"], metrics: ["cpu", "disk"] })');
+  return htmlOut.includes('data-config-metric="cpu"') && htmlOut.includes('data-config-metric="disk"')
+    && htmlOut.includes('metric-chip');
 });
 check('模块体渲染走 hostMetrics 分支', () => {
   const htmlOut = run('moduleBodyHtml({ id: "m1", type: "hostMetrics", hostid: "2002" })');
   return htmlOut.includes('host-metrics');
+});
+
+console.log('\n=== 多主机多参数对比 ===');
+
+check('多主机时渲染对比表', () => {
+  const htmlOut = run('hostMetricsCompareHtml({ id: "m4", type: "hostMetrics", hostids: ["2001", "2002"], metrics: ["cpu", "memory"] })');
+  return htmlOut.includes('cmp-table') && htmlOut.includes('兰州核心') && htmlOut.includes('应用服务器')
+    && htmlOut.includes('CPU 使用率') && htmlOut.includes('内存使用率');
+});
+check('对比表按勾选参数生成列', () => {
+  const htmlOut = run('hostMetricsCompareHtml({ id: "m5", type: "hostMetrics", hostids: ["2001", "2002"], metrics: ["cpu"] })');
+  const head = htmlOut.slice(htmlOut.indexOf('<thead>'), htmlOut.indexOf('</thead>'));
+  return head.includes('CPU 使用率') && !head.includes('内存使用率');
+});
+check('未勾选参数时对比表展示全部四项', () => {
+  const htmlOut = run('hostMetricsCompareHtml({ id: "m6", type: "hostMetrics", hostids: ["2001", "2002"], metrics: [] })');
+  const head = htmlOut.slice(htmlOut.indexOf('<thead>'), htmlOut.indexOf('</thead>'));
+  return head.includes('CPU 使用率') && head.includes('内存使用率')
+    && head.includes('硬盘使用率') && head.includes('进程数');
+});
+check('对比表缺少指标的设备显示「—」', () => {
+  const htmlOut = run('hostMetricsCompareHtml({ id: "m7", type: "hostMetrics", hostids: ["2001"], metrics: ["disk"] })');
+  return htmlOut.includes('cmp-empty');
+});
+check('未选择主机时对比表提示选择', () => {
+  const htmlOut = run('hostMetricsCompareHtml({ id: "m8", type: "hostMetrics", hostids: [], metrics: ["cpu"] })');
+  return htmlOut.includes('请在编辑模式中选择要监控的主机');
+});
+check('单机模式仍渲染资源指标（非对比表）', () => {
+  const htmlOut = run('moduleBodyHtml({ id: "m9", type: "hostMetrics", hostids: ["2002"], metrics: ["cpu"] })');
+  return htmlOut.includes('host-metrics') && !htmlOut.includes('cmp-table');
+});
+check('单机模式按勾选参数过滤显示', () => {
+  const htmlOut = run('hostMetricsHtml({ id: "m10", type: "hostMetrics", hostid: "2002", metrics: ["cpu", "memory"] })');
+  return htmlOut.includes('CPU 使用率') && htmlOut.includes('内存使用率')
+    && !htmlOut.includes('硬盘使用率') && !htmlOut.includes('进程数');
+});
+check('未勾选参数时机模式展示全部四项', () => {
+  const htmlOut = run('hostMetricsHtml({ id: "m11", type: "hostMetrics", hostid: "2002", metrics: [] })');
+  return htmlOut.includes('CPU 使用率') && htmlOut.includes('硬盘使用率') && htmlOut.includes('进程数');
 });
 
 console.log('\n=== 带外（IPMI）设备的模块渲染 ===');

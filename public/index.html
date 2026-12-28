@@ -22,20 +22,25 @@
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M4 18v1a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/></symbol>
     <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5Z"/></symbol>
+    <symbol id="i-panel-left" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
   </svg>
 
-  <div class="app">
+  <div class="app" id="appShell">
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-mark">简</div>
         <div class="brand-text"><strong>简控</strong><span>Zabbix 前端优化与简化层</span></div>
       </div>
+      <button class="sidebar-toggle" id="sidebarToggle" type="button" title="收起左侧页签栏" aria-label="收起左侧页签栏" aria-expanded="true">
+        <svg><use href="#i-panel-left"/></svg><span class="sidebar-toggle-text">收起</span>
+      </button>
       <nav class="nav">
-        <button class="nav-item active" data-view="overview"><svg><use href="#i-dashboard"/></svg>总览</button>
-        <button class="nav-item" data-view="devices"><svg><use href="#i-device"/></svg>设备</button>
-        <button class="nav-item" data-view="templates"><svg><use href="#i-template"/></svg>模板</button>
-        <button class="nav-item" data-view="alerts"><svg><use href="#i-alert"/></svg>告警<span class="nav-badge" id="navAlertCount">0</span></button>
-        <button class="nav-item" data-view="settings"><svg><use href="#i-setting"/></svg>设置</button>
+        <button class="nav-item active" data-view="overview" title="总览"><svg><use href="#i-dashboard"/></svg><span class="nav-text">总览</span></button>
+        <button class="nav-item" data-view="devices" title="设备"><svg><use href="#i-device"/></svg><span class="nav-text">设备</span></button>
+        <button class="nav-item" data-view="templates" title="模板"><svg><use href="#i-template"/></svg><span class="nav-text">模板</span></button>
+        <button class="nav-item" data-view="alerts" title="告警"><svg><use href="#i-alert"/></svg><span class="nav-text">告警</span><span class="nav-badge" id="navAlertCount">0</span></button>
+        <button class="nav-item" data-view="settings" title="设置"><svg><use href="#i-setting"/></svg><span class="nav-text">设置</span></button>
       </nav>
       <div class="sidebar-foot">
         <div class="side-line"><span class="dot" id="sideDot"></span><span id="sideMode">连接中</span></div>
@@ -69,14 +74,8 @@
         </div>
         <div class="dash-editor" id="dashEditor" hidden>
           <div class="editor-title">添加模块</div>
-          <div class="module-palette" id="modulePalette">
-            <button class="palette-btn" data-add="clock">＋ 时钟</button>
-            <button class="palette-btn" data-add="deviceStatus">＋ 设备状态</button>
-            <button class="palette-btn" data-add="deviceAlerts">＋ 设备告警</button>
-            <button class="palette-btn" data-add="itemValue">＋ 监控项数值</button>
-            <button class="palette-btn" data-add="hostMetrics">＋ 主机监控</button>
-          </div>
-          <div class="editor-tip">按住模块标题栏的 <b>⋮⋮</b> 手柄拖动即可调整位置；在标题栏可设置大小、内容与删除。<b>完成编辑</b>后自动保存，误操作可用「撤销上一步」回退。</div>
+          <div class="module-palette" id="modulePalette"></div>
+          <div class="editor-tip">按住模块标题栏的 <b>⋮⋮</b> 手柄拖动即可调整位置；拖动模块右下角手柄可同时调整<b>宽高</b>，也可用标题栏的「宽 / 高」输入框精确设置；点击「配置」可设置内容（如主机监控的多主机多参数对比）。<b>完成编辑</b>后自动保存，误操作可用「撤销上一步」回退。</div>
           <div class="toolbar-right">
             <button class="btn btn-ghost" id="undoLayoutBtn" disabled>撤销上一步</button>
             <button class="btn btn-ghost" id="resetLayout">恢复默认布局</button>
@@ -643,6 +642,20 @@
       <div class="modal-foot">
         <button class="btn btn-ghost" id="cancelGroupModal">取消</button>
         <button class="btn btn-primary" id="submitGroup">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="moduleModal" hidden>
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h2 id="moduleModalTitle">配置模块</h2>
+        <button class="modal-close" id="closeModuleModal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body" id="moduleModalBody"></div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="cancelModuleModal">取消</button>
+        <button class="btn btn-primary" id="submitModuleModal">保存</button>
       </div>
     </div>
   </div>
