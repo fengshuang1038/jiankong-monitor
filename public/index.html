@@ -114,7 +114,7 @@
         </div>
         <div class="panel table-panel">
           <table class="table">
-            <thead><tr><th class="pick-col"><input type="checkbox" id="selectAllDevices" title="全选当前结果"></th><th>设备名称</th><th>类型</th><th>IP 地址</th><th>采集方式</th><th>所属分组</th><th>状态</th><th class="usage-col">CPU</th><th class="usage-col">内存</th><th class="usage-col">硬盘</th><th class="usage-col right">进程数</th><th class="hw-col">带外监控</th><th class="right">告警</th><th class="right">操作</th></tr></thead>
+            <thead><tr><th class="pick-col"><input type="checkbox" id="selectAllDevices" title="全选当前结果"></th><th>设备名称</th><th>类型</th><th>IP 地址</th><th>采集方式</th><th>所属分组</th><th>状态</th><th class="usage-col">CPU</th><th class="usage-col">内存</th><th class="hw-col">带外监控</th><th class="right">告警</th><th class="right">操作</th></tr></thead>
             <tbody id="deviceRows"></tbody>
           </table>
           <div class="empty" id="deviceEmpty" hidden>没有符合条件的设备</div>
@@ -406,24 +406,34 @@
         <h2 id="cliTerminalTitle">CLI 终端</h2>
         <div class="detail-head-actions">
           <span class="term-status" id="cliTerminalStatus">未连接</span>
-          <button class="btn btn-ghost" id="cliTerminalReconnect" title="重新建立连接">重连</button>
           <button class="modal-close" id="closeCliTerminalModal" aria-label="关闭">×</button>
         </div>
       </div>
       <div class="modal-body term-body">
-        <div class="term-connect-bar" id="cliTerminalConnect">
-          <div class="term-proto" role="group" aria-label="选择登录协议">
-            <button type="button" class="term-proto-btn active" data-term-proto="ssh">SSH</button>
-            <button type="button" class="term-proto-btn" data-term-proto="telnet">Telnet</button>
+        <div class="term-connect-panel" id="cliTerminalConnect">
+          <div class="term-connect-head">
+            <span class="term-connect-title">连接设置</span>
+            <div class="term-proto" role="group" aria-label="选择登录协议">
+              <button type="button" class="term-proto-btn active" data-term-proto="ssh">SSH</button>
+              <button type="button" class="term-proto-btn" data-term-proto="telnet">Telnet</button>
+            </div>
+            <span class="term-connect-tip">关闭窗口即断开连接</span>
           </div>
-          <label class="term-field"><span>地址</span><input id="termHost" type="text" autocomplete="off" spellcheck="false"></label>
-          <label class="term-field term-port"><span>端口</span><input id="termPort" type="text" inputmode="numeric" autocomplete="off"></label>
-          <label class="term-field"><span>用户名</span><input id="termUser" type="text" autocomplete="off" spellcheck="false"></label>
-          <label class="term-field"><span>口令</span><input id="termPass" type="password" autocomplete="off" placeholder="留空使用宏凭据"></label>
-          <button class="btn btn-primary" id="cliTerminalConnectBtn" type="button">连接</button>
+          <div class="term-connect-fields">
+            <label class="term-field"><span>地址</span><input id="termHost" type="text" autocomplete="off" spellcheck="false"></label>
+            <label class="term-field term-port"><span>端口</span><input id="termPort" type="text" inputmode="numeric" autocomplete="off"></label>
+            <label class="term-field"><span>用户名</span><input id="termUser" type="text" autocomplete="off" spellcheck="false"></label>
+            <label class="term-field"><span>口令</span><input id="termPass" type="password" autocomplete="off" placeholder="留空使用宏凭据"></label>
+            <button class="btn btn-primary" id="cliTerminalConnectBtn" type="button">连接</button>
+            <button class="btn btn-ghost" id="cliTerminalReconnect" type="button" hidden>断开</button>
+          </div>
         </div>
         <div class="term-info" id="cliTerminalInfo"></div>
-        <div class="term-quick" id="cliTerminalQuick"></div>
+        <div class="term-quick-bar">
+          <span class="term-quick-label">常用命令</span>
+          <div class="term-quick" id="cliTerminalQuick"></div>
+          <button class="mini-btn" id="cliTerminalClearBtn" type="button">清空输出</button>
+        </div>
         <div class="term-screen" id="cliTerminalScreen" tabindex="0" aria-label="终端输出"></div>
         <form class="term-input-line" id="cliTerminalForm">
           <span class="term-prompt">&gt;</span>
@@ -642,6 +652,14 @@
         <button class="btn btn-danger" id="okConfirmModal">确定</button>
       </div>
     </div>
+  </div>
+
+  <!-- 设备列表统一操作菜单 -->
+  <div class="dev-action-menu" id="devActionMenu" hidden>
+    <button type="button" data-dev-act="detail">设备详情</button>
+    <button type="button" data-dev-act="cli">CLI 登录</button>
+    <button type="button" data-dev-act="edit">编辑设备</button>
+    <button type="button" class="danger" data-dev-act="delete">删除设备</button>
   </div>
 
   <div class="toast" id="toast" hidden></div>

@@ -46,6 +46,7 @@ const state = {
   deviceDetailKeyword: '',
   deviceDetailExpanded: false,
   newDeviceCli: false,
+  devActionMenu: null,
   // 接口流量曲线面板：{ hostId, name, range, loading, data, error }
   deviceInterfaceChart: null,
   // CLI 交互式终端
@@ -844,21 +845,54 @@ function renderDevices() {
       <td><span class="status ${esc(item.status)}">${esc(item.statusLabel)}</span></td>
       <td class="usage-col">${usageBar(metrics.cpu)}</td>
       <td class="usage-col">${usageBar(metrics.memory)}</td>
-      <td class="usage-col">${usageBar(metrics.disk)}</td>
-      <td class="usage-col right">${metrics.process
-        ? `<span class="proc-num" title="来源：${esc(metrics.process.source || '')}">${esc(metrics.process.value)}</span>`
-        : '<span class="usage-empty">—</span>'}</td>
       <td class="hw-col">${hardwareCell(metrics.hardware)}</td>
       <td class="right"><span class="problem-num ${item.problemCount ? '' : 'zero'}">${item.problemCount}</span></td>
       <td class="right">
-        <button class="mini-btn" data-edit-device="${esc(item.id)}" title="编辑设备名称、地址、分组与模板">编辑</button>
-        <button class="mini-btn danger" data-del-device="${esc(item.id)}" data-del-name="${esc(item.name)}" title="从 Zabbix 删除该设备">删除</button>
+        <button class="mini-btn dev-action-btn" data-dev-action="${esc(item.id)}" title="设备详情 / CLI 登录 / 编辑 / 删除" aria-haspopup="true">操作 ▾</button>
       </td>
     </tr>`;
   }).join('');
   $('deviceEmpty').hidden = rows.length > 0;
   $('batchDeleteDevicesBtn').disabled = state.selectedDevices.size === 0;
   $('selectAllDevices').checked = rows.length > 0 && rows.every((item) => state.selectedDevices.has(item.id));
+}
+
+/** 关闭设备列表的统一操作菜单 */
+function closeDevActionMenu() {
+  state.devActionMenu = null;
+  const menu = $('devActionMenu');
+  if (menu) menu.hidden = true;
+}
+
+/** 在「操作」按钮旁弹出统一菜单（fixed 定位，避免被表格滚动容器裁切） */
+function openDevActionMenu(btn) {
+  const id = String(btn.dataset.devAction || '');
+  const device = state.devices.find((d) => String(d.id) === id);
+  if (!device) return;
+  const menu = $('devActionMenu');
+  if (!menu) return;
+  state.devActionMenu = { id, name: device.name };
+  menu.hidden = false;
+  const rect = btn.getBoundingClientRect ? btn.getBoundingClientRect() : { right: 0, bottom: 0 };
+  const mw = menu.offsetWidth || 132;
+  const mh = menu.offsetHeight || 150;
+  const vw = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1440;
+  const vh = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 900;
+  menu.style.left = `${Math.max(8, Math.min(vw - mw - 8, rect.right - mw))}px`;
+  menu.style.top = `${Math.max(8, Math.min(vh - mh - 8, rect.bottom + 4))}px`;
+}
+
+/** 执行统一操作菜单里的动作 */
+function runDevAction(act) {
+  const current = state.devActionMenu;
+  closeDevActionMenu();
+  if (!current) return;
+  if (act === 'detail') openDeviceDetail(current.id);
+  else if (act === 'cli') openCliTerminal(current.id);
+  else if (act === 'edit') {
+    const device = state.devices.find((d) => String(d.id) === current.id);
+    if (device) openDeviceModal(device);
+  } else if (act === 'delete') deleteDevices([current.id]);
 }
 
 /* ===========================================================================
@@ -1085,16 +1119,43 @@ function detailSensorsHtml(detail) {
     </div>`);
   };
 
-  group('温度', sensors.temperature, (s) => {
+  // 温度与风扇做成紧凑双栏，放在同一行，减少纵向占用
+  const temps = sensors.temperature || [];
+  const fans = sensors.fan || [];
+  const miniTemp = (s) => {
     const level = tempLevel(s.value);
     const pct = Math.max(0, Math.min(100, (Number(s.value) || 0)));
-    return `<div class="detail-sensor sensor-temp ${level}" title="阈值：≥60℃ 关注，≥75℃ 严重">
-      <span class="detail-sensor-label">${esc(s.label)}</span>
-      <span class="detail-sensor-value detail-${level}">${esc(s.value)}${esc(s.unit || '℃')}</span>
-      <span class="sensor-temp-bar"><i class="${level}" style="width:${pct.toFixed(1)}%"></i></span>
-      <span class="detail-sensor-time" title="${esc(detailTime(s.clock))}">${esc(detailAgo(s.clock))}</span>
+    return `<div class="sensor-mini sensor-temp ${level}" title="阈值：≥60℃ 关注，≥75℃ 严重 · ${esc(detailTime(s.clock))}">
+      <span class="sensor-mini-label">${esc(s.label)}</span>
+      <span class="sensor-mini-value detail-${level}">${esc(s.value)}${esc(s.unit || '℃')}</span>
+      <span class="sensor-mini-bar"><i class="${level}" style="width:${pct.toFixed(1)}%"></i></span>
     </div>`;
-  });
+  };
+  const miniFan = (s) => {
+    const state = s.state === 'normal' ? 'ok' : (s.state === 'alarm' ? 'danger' : 'muted');
+    return `<div class="sensor-mini sensor-fan ${state}" title="${esc(detailTime(s.clock))}">
+      <span class="sensor-mini-label">${esc(s.label)}</span>
+      <span class="sensor-mini-value detail-${state}"><i class="sensor-state-dot ${state}"></i>${esc(s.text || s.value)}</span>
+    </div>`;
+  };
+  if (temps.length || fans.length) {
+    const stripHints = [];
+    if (!temps.length) stripHints.push('未提供有效温度读数（0℃ 已过滤），可通过「CLI 登录」采集');
+    if (!fans.length) stripHints.push('未提供风扇状态采集项');
+    blocks.push(`<div class="detail-block detail-sensor-strip">
+      <div class="detail-strip-row">
+        <div class="detail-strip-col">
+          <div class="detail-strip-title">温度<span class="detail-count">${temps.length}</span></div>
+          <div class="sensor-mini-grid">${temps.length ? temps.map(miniTemp).join('') : '<span class="sensor-mini-empty">无有效读数</span>'}</div>
+        </div>
+        <div class="detail-strip-col">
+          <div class="detail-strip-title">风扇<span class="detail-count">${fans.length}</span></div>
+          <div class="sensor-mini-grid">${fans.length ? fans.map(miniFan).join('') : '<span class="sensor-mini-empty">无采集项</span>'}</div>
+        </div>
+      </div>
+      ${stripHints.length ? `<div class="detail-sensor-hint">${esc(stripHints.join('；'))}</div>` : ''}
+    </div>`);
+  }
 
   group('功率', sensors.power, (s) => `<div class="detail-sensor">
     <span class="detail-sensor-label">${esc(s.label)}</span>
@@ -1107,15 +1168,6 @@ function detailSensorsHtml(detail) {
     <span class="detail-sensor-value">${esc(s.value)} ${esc(s.unit || 'V')}</span>
     <span class="detail-sensor-time">${esc(detailTime(s.clock))}</span>
   </div>`);
-
-  group('风扇', sensors.fan, (s) => {
-    const state = s.state === 'normal' ? 'ok' : (s.state === 'alarm' ? 'danger' : 'muted');
-    return `<div class="detail-sensor sensor-fan ${state}">
-      <span class="detail-sensor-label">${esc(s.label)}</span>
-      <span class="detail-sensor-value detail-${state}"><i class="sensor-state-dot ${state}"></i>${esc(s.text || s.value)}</span>
-      <span class="detail-sensor-time" title="${esc(detailTime(s.clock))}">${esc(detailAgo(s.clock))}</span>
-    </div>`;
-  });
 
   // 带外（IPMI / BMC）硬件指标：电源在位、内存条在位、磁盘在位等
   if (hardware) {
@@ -1135,17 +1187,6 @@ function detailSensorsHtml(detail) {
         <div class="detail-sensor-grid">${hwItems.join('')}</div>
       </div>`);
     }
-  }
-
-  const hints = [];
-  if (!(sensors.temperature || []).length) {
-    hints.push('该设备 SNMP 未提供有效温度读数（空槽位上报的 0℃ 已过滤）；如需温度数据可点击右上角「CLI 登录」采集。');
-  }
-  if (!(sensors.fan || []).length) {
-    hints.push('该设备未提供风扇状态采集项。');
-  }
-  if (hints.length && blocks.length) {
-    blocks.push(`<div class="detail-sensor-hint">${hints.map(esc).join('<br>')}</div>`);
   }
 
   if (!blocks.length) {
@@ -1676,17 +1717,25 @@ function cliTerminalAppend(data) {
   screen.scrollTop = screen.scrollHeight;
 }
 
-/** 关闭终端弹窗：立即发送 close 帧并关闭 WebSocket，服务端同步断开设备连接 */
-function closeCliTerminal() {
+/** 断开终端会话（保留弹窗便于重新配置连接参数） */
+function disconnectCliTerminal() {
   const ws = state.cliTerminalWs;
   state.cliTerminalWs = null;
-  state.cliTerminalHostId = null;
-  state.cliTerminalProtocol = '';
-  state.cliTerminalInfo = null;
   if (ws) {
     try { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'close' })); } catch (_) {}
     try { ws.close(); } catch (_) {}
   }
+  cliTerminalStatus('已断开', 'muted');
+  const disconnectBtn = $('cliTerminalReconnect');
+  if (disconnectBtn) disconnectBtn.hidden = true;
+}
+
+/** 关闭终端弹窗：立即发送 close 帧并关闭 WebSocket，服务端同步断开设备连接 */
+function closeCliTerminal() {
+  disconnectCliTerminal();
+  state.cliTerminalHostId = null;
+  state.cliTerminalProtocol = '';
+  state.cliTerminalInfo = null;
   const modal = $('cliTerminalModal');
   if (modal) modal.hidden = true;
 }
@@ -1771,6 +1820,8 @@ async function openCliTerminal(hostId) {
     return;
   }
   state.cliTerminalInfo = info;
+  const disconnectBtn = $('cliTerminalReconnect');
+  if (disconnectBtn) disconnectBtn.hidden = true;
   const detailHost = (state.deviceDetail && state.deviceDetail.host) || {};
   const cliSrc = detailHost.cliSource || {};
   const proto = cliSrc.channel || info.protocol || 'ssh';
@@ -1799,6 +1850,8 @@ function connectCliTerminal(hostId, values) {
   renderCliTerminalQuick();
   $('cliTerminalScreen').textContent = '';
   cliTerminalStatus('连接中…', 'warn');
+  const disconnectBtn = $('cliTerminalReconnect');
+  if (disconnectBtn) disconnectBtn.hidden = false;
 
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
   let ws;
@@ -1821,7 +1874,11 @@ function connectCliTerminal(hostId, values) {
       if (msg.state === 'connected') cliTerminalStatus('已连接', 'ok');
       else if (msg.state === 'connecting') cliTerminalStatus('连接中…', 'warn');
       else if (msg.state === 'error') cliTerminalStatus('连接失败', 'err');
-      else if (msg.state === 'closed') cliTerminalStatus('已断开', 'muted');
+      else if (msg.state === 'closed') {
+        cliTerminalStatus('已断开', 'muted');
+        const btn = $('cliTerminalReconnect');
+        if (btn) btn.hidden = true;
+      }
       if (msg.message) cliTerminalAppend(`\n[${msg.state === 'error' ? '错误' : '状态'}] ${msg.message}\n`);
     } else if (msg.type === 'error' && msg.message) {
       cliTerminalAppend(`\n[错误] ${msg.message}\n`);
@@ -3946,9 +4003,10 @@ function bindEvents() {
     const q = event.target.closest && event.target.closest('[data-term-cmd]');
     if (q) sendCliCommand(q.dataset.termCmd);
   });
-  $('cliTerminalReconnect').addEventListener('click', () => {
-    if (!state.cliTerminalHostId) return;
-    connectCliTerminal(state.cliTerminalHostId, cliTerminalFormValues());
+  $('cliTerminalReconnect').addEventListener('click', disconnectCliTerminal);
+  $('cliTerminalClearBtn').addEventListener('click', () => {
+    const screen = $('cliTerminalScreen');
+    if (screen) screen.textContent = '';
   });
   $('cliTerminalConnectBtn').addEventListener('click', () => {
     if (!state.cliTerminalHostId) return;
@@ -4028,18 +4086,26 @@ function bindEvents() {
     renderDevices();
   });
   $('deviceRows').addEventListener('click', (event) => {
-    const del = event.target.closest('[data-del-device]');
-    if (del) return deleteDevices([del.dataset.delDevice]);
-    const edit = event.target.closest('[data-edit-device]');
-    if (edit) {
-      const device = state.devices.find((d) => d.id === edit.dataset.editDevice);
-      if (device) openDeviceModal(device);
+    const action = event.target.closest('[data-dev-action]');
+    if (action) {
+      if (state.devActionMenu && state.devActionMenu.id === action.dataset.devAction) closeDevActionMenu();
+      else openDevActionMenu(action);
       return;
     }
     // 点击设备名称 → 打开设备详情（占用率 / 温度 / 功率 / 接口状态与吞吐率）
     const detail = event.target.closest('[data-device-detail]');
     if (detail) openDeviceDetail(detail.dataset.deviceDetail);
   });
+  $('devActionMenu').addEventListener('click', (event) => {
+    const item = event.target.closest('[data-dev-act]');
+    if (item) runDevAction(item.dataset.devAct);
+  });
+  document.addEventListener('click', (event) => {
+    if (!state.devActionMenu) return;
+    if (event.target.closest && (event.target.closest('#devActionMenu') || event.target.closest('[data-dev-action]'))) return;
+    closeDevActionMenu();
+  });
+  window.addEventListener('scroll', closeDevActionMenu, true);
   $('selectAllDevices').addEventListener('change', (event) => {
     const keyword = state.deviceSearch.trim().toLowerCase();
     const rows = state.devices.filter((item) =>
@@ -4173,6 +4239,7 @@ function bindEvents() {
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
+    closeDevActionMenu();
     if (!$('deviceModal').hidden) closeDeviceModal();
     if (!$('cliTerminalModal').hidden) closeCliTerminal();
     if (!$('deviceDetailModal').hidden) closeDeviceDetail();

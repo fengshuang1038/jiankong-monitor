@@ -687,9 +687,37 @@ body.resizing, body.resizing * { cursor: ns-resize !important; user-select: none
 }
 .sensor-state-dot.ok { box-shadow: 0 0 0 2px rgba(15, 157, 88, .14); }
 .sensor-state-dot.danger { box-shadow: 0 0 0 2px rgba(220, 38, 38, .14); }
+/* 温度 / 风扇紧凑双栏：放在同一行 */
+.detail-sensor-strip { padding: 10px 14px; }
+.detail-strip-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.detail-strip-col { min-width: 0; }
+.detail-strip-title {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 6px;
+}
+.sensor-mini-grid {
+  display: flex; flex-wrap: wrap; gap: 5px; align-content: flex-start;
+  max-height: 64px; overflow-y: auto;
+}
+.sensor-mini {
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  padding: 3px 7px; border-radius: 5px; background: #f7f9fc;
+  border: 1px solid #eef1f6; font-size: 11px; line-height: 1.4;
+}
+.sensor-mini-label { color: var(--text-sub); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sensor-mini-value { font-weight: 600; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 4px; }
+.sensor-mini-bar { width: 22px; height: 3px; border-radius: 2px; background: #e8edf5; overflow: hidden; }
+.sensor-mini-bar i { display: block; height: 100%; border-radius: 2px; }
+.sensor-mini-bar i.ok { background: var(--ok); }
+.sensor-mini-bar i.warn { background: var(--warn); }
+.sensor-mini-bar i.danger { background: var(--danger); }
+.sensor-mini-empty { font-size: 11px; color: var(--text-light); }
 .detail-sensor-hint {
-  padding: 8px 10px; border-radius: 7px; background: #f8fafc;
-  border: 1px dashed var(--border); color: var(--text-light); font-size: 11px; line-height: 1.7;
+  margin-top: 7px; padding-top: 6px; border-top: 1px dashed var(--border);
+  color: var(--text-light); font-size: 10px; line-height: 1.5;
+}
+@media (max-width: 720px) {
+  .detail-strip-row { grid-template-columns: 1fr; gap: 8px; }
 }
 
 /* 接口 / 分区表格：仅横向滚动，纵向交给弹窗 body */
@@ -866,17 +894,21 @@ body.resizing, body.resizing * { cursor: ns-resize !important; user-select: none
 .term-status.warn { background: var(--warn-soft); color: var(--warn); }
 .term-status.err { background: var(--danger-soft); color: var(--danger); }
 .term-status.muted { color: var(--text-light); }
-.term-connect-bar {
-  display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap;
-  padding: 9px 10px; border-radius: 8px; background: #f8fafc; border: 1px solid var(--border);
+.term-connect-panel {
+  padding: 10px 12px; border-radius: 8px;
+  background: #f8fafc; border: 1px solid var(--border);
 }
-.term-proto { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; flex: none; align-self: stretch; }
+.term-connect-head { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+.term-connect-title { font-size: 12px; font-weight: 600; color: var(--text); }
+.term-connect-tip { margin-left: auto; font-size: 10px; color: var(--text-light); }
+.term-proto { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; flex: none; }
 .term-proto-btn {
-  border: 0; background: var(--surface); padding: 0 12px; height: 32px;
-  font-size: 12px; font-weight: 600; color: var(--text-sub);
+  border: 0; background: var(--surface); padding: 0 12px; height: 26px;
+  font-size: 11px; font-weight: 600; color: var(--text-sub);
 }
 .term-proto-btn.active { background: var(--primary); color: #fff; }
-.term-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.term-connect-fields { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.term-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
 .term-field span { font-size: 10px; color: var(--text-light); }
 .term-field input {
   width: 100%; height: 30px; padding: 4px 8px; border: 1px solid var(--border);
@@ -884,7 +916,11 @@ body.resizing, body.resizing * { cursor: ns-resize !important; user-select: none
 }
 .term-field input:focus { border-color: var(--primary); }
 .term-field.term-port { flex: 0 0 68px; }
-.term-connect-bar .btn { height: 30px; padding: 4px 14px; font-size: 12px; flex: none; }
+.term-connect-fields .btn { height: 30px; padding: 4px 14px; font-size: 12px; flex: none; }
+.term-quick-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.term-quick-label { font-size: 11px; color: var(--text-light); flex: none; }
+.term-quick { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1; }
+.term-quick-bar .mini-btn { flex: none; }
 .term-info {
   padding: 8px 11px; border-radius: 7px; background: #f8fafc;
   border: 1px solid var(--border); font-size: 11px; color: var(--text-sub);
@@ -915,6 +951,22 @@ body.resizing, body.resizing * { cursor: ns-resize !important; user-select: none
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .term-input-line input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, .08); }
+
+/* 设备列表统一「操作」下拉菜单 */
+.dev-action-menu {
+  position: fixed; z-index: 80; min-width: 132px; padding: 5px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 9px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, .16);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.dev-action-menu button {
+  border: 0; background: transparent; text-align: left; padding: 7px 10px;
+  border-radius: 6px; font-size: 12px; color: var(--text);
+}
+.dev-action-menu button:hover { background: var(--primary-soft); color: var(--primary); }
+.dev-action-menu button.danger { color: var(--danger); }
+.dev-action-menu button.danger:hover { background: var(--danger-soft); color: var(--danger); }
+.dev-action-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
 
 @media (max-width: 720px) {
   .detail-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

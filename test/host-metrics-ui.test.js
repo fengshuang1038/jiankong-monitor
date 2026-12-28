@@ -250,9 +250,9 @@ const html = fs.readFileSync(HTML, 'utf8');
 (async () => {
 console.log('=== 页面结构 ===');
 
-check('设备表格含 CPU / 内存 / 硬盘 / 进程数 四列', () => {
+check('设备表格保留 CPU / 内存两列并移除硬盘与进程数列', () => {
   const head = html.slice(html.indexOf('<thead>', html.indexOf('id="deviceRows"') - 2000), html.indexOf('</thead>', html.indexOf('id="deviceRows"')));
-  return head.includes('>CPU<') && head.includes('>内存<') && head.includes('>硬盘<') && head.includes('>进程数<');
+  return head.includes('>CPU<') && head.includes('>内存<') && !head.includes('>硬盘<') && !head.includes('>进程数<');
 });
 check('设备表格含「带外监控」列', () => {
   const head = html.slice(html.indexOf('<thead>', html.indexOf('id="deviceRows"') - 2000), html.indexOf('</thead>', html.indexOf('id="deviceRows"')));
@@ -326,17 +326,18 @@ check('非百分比单位按原样显示（进程数）', () => {
 
 console.log('\n=== 设备表格渲染 ===');
 
-check('设备行包含四项指标单元格', () => {
+check('设备行仅包含 CPU / 内存两项指标单元格', () => {
   run('state.devices = DEVICES; state.hostMetrics = METRICS.metrics;');
   run('renderDevices()');
   const rows = getEl('deviceRows').innerHTML;
-  // 每台设备四个指标单元格（其中进程数列带 right 对齐类）
   const count = (rows.match(/<td class="usage-col/g) || []).length;
-  return count === 12; // 三台设备 × 四列
+  return count === 6; // 三台设备 × 两列
 });
-check('进程数显示具体数值', () => {
+check('设备行使用统一「操作」按钮，不再单独渲染编辑/删除', () => {
   const rows = getEl('deviceRows').innerHTML;
-  return rows.includes('312') && rows.includes('proc-num');
+  return (rows.match(/data-dev-action=/g) || []).length === 3
+    && !rows.includes('data-edit-device')
+    && !rows.includes('data-del-device');
 });
 check('无指标的设备显示「—」', () => {
   const rows = getEl('deviceRows').innerHTML;
