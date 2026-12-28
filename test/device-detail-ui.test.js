@@ -241,7 +241,7 @@ const sandbox = {
 const ctx = vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(APP, 'utf8'), ctx, { filename: 'app.js' });
 
-const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevices, loadInterfaceChart, formatBps, formatBytes, formatUptime, cliTerminalAppend, cliTerminalStatus, sendCliCommand, closeCliTerminal, openDeviceModal, enableCliCollect, state })', ctx);
+const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevices, loadInterfaceChart, formatBps, formatBytes, formatUptime, cliTerminalAppend, cliTerminalStatus, sendCliCommand, sendCliRaw, cliCompletionCandidates, cliCompleteInput, cliHandleTab, cliTerminalPushHistory, cliTerminalHistoryPrev, cliTerminalHistoryNext, cliTerminalHandlePaste, closeCliTerminal, openDeviceModal, enableCliCollect, state })', ctx);
 
 (async () => {
   console.log('=== 设备列表里的名称是详情入口 ===');
@@ -457,6 +457,56 @@ const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevi
   eq(sent[1].data, 'display cpu\r', 'SSH 命令应以 CR 结尾');
   api.closeCliTerminal();
   check('关闭终端应清理会话', () => api.state.cliTerminalWs === null && getEl('cliTerminalModal').hidden === true);
+
+  console.log('\n=== 温度 / 风扇紧凑模块（无百分比条） ===');
+  check('温度模块不再渲染百分比条', () => !html.includes('sensor-mini-bar') && !html.includes('sensor-temp-bar'));
+  has(html, 'detail-sensor-strip', '温度与风扇仍在同一行双栏');
+  has(html, 'sensor-card-temp', '应有温度卡片');
+  has(html, 'sensor-card-fan', '应有风扇卡片');
+  has(html, 'detail-strip-summary', '温度与风扇应有状态摘要');
+  has(html, 'sensor-mini-dot', '温度与风扇应以状态点展示');
+
+  console.log('\n=== 终端直接输入 / 复制粘贴 / 命令补全 ===');
+  has(page, 'id="cliTerminalConsole"', '应有终端一体化输入区');
+  has(page, 'Tab 补全命令', '终端应提示 Tab 补全与复制粘贴');
+  has(page, '选中复制 / Ctrl+V 粘贴', '终端应提示复制粘贴');
+  check('CSS 应允许终端输出选中复制', () => css.includes('.term-screen') && css.includes('user-select: text'));
+  const commandsTelnet = api.cliCompletionCandidates('telnet', ['show custom-stat']);
+  check('补全候选应包含协议命令与历史命令', () => commandsTelnet.includes('show interface') && commandsTelnet.includes('show custom-stat'));
+  const one = api.cliCompleteInput('show cpu', 'telnet', []);
+  eq(one.value, 'show cpu-utilization ', '唯一候选应直接补全并加空格');
+  const multi = api.cliCompleteInput('show int', 'telnet', []);
+  eq(multi.value, 'show interface', '多候选先补最长公共前缀');
+  const multi2 = api.cliCompleteInput('show interface', 'telnet', []);
+  check('公共前缀已完整时应给出候选列表', () => multi2.appended.includes('show interface brief') && multi2.candidates.length >= 2);
+  const sshOne = api.cliCompleteInput('display ver', 'ssh', []);
+  eq(sshOne.value, 'display version ', 'SSH 协议应按 SSH 命令表补全');
+  api.state.cliTerminalProtocol = 'telnet';
+  const tabInput = { value: 'show interface' };
+  api.cliHandleTab(tabInput, false);
+  api.cliHandleTab(tabInput, false);
+  eq(tabInput.value, 'show interface brief', '连续 Tab 应在候选命令间循环且不带重复前缀');
+  api.cliTerminalPushHistory('show interface');
+  api.cliTerminalPushHistory('show cpu-utilization');
+  eq(api.state.cliTerminalHistory.length, 2, '发送过的命令应记入历史');
+  const histInput = { value: '' };
+  api.cliTerminalHistoryPrev(histInput);
+  eq(histInput.value, 'show cpu-utilization', '↑ 应回到上一条命令');
+  api.cliTerminalHistoryPrev(histInput);
+  eq(histInput.value, 'show interface', '再次 ↑ 应回到更早的命令');
+  api.cliTerminalHistoryNext(histInput);
+  eq(histInput.value, 'show cpu-utilization', '↓ 应回到较新的命令');
+  const rawSent = [];
+  api.state.cliTerminalWs = { readyState: 1, send: (s) => rawSent.push(JSON.parse(s)), close() {} };
+  check('Ctrl+C 应发送裸中断字节', () => api.sendCliRaw('\x03') === true && rawSent[0].data === '\x03');
+  let prevented = false;
+  const pasteInput = { value: 'old' };
+  api.cliTerminalHandlePaste({
+    target: pasteInput,
+    clipboardData: { getData: () => 'show cpu-utilization\nshow memory' },
+    preventDefault() { prevented = true; }
+  });
+  check('多行粘贴应阻止默认并逐行发送', () => prevented === true && pasteInput.value === '');
 
   console.log('\n=== 新增设备：SNMP 优先与 CLI 兜底 ===');
   has(page, 'id="testSnmpBtn"', '新增设备弹窗应有 SNMP 检测按钮');

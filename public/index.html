@@ -434,12 +434,15 @@
           <div class="term-quick" id="cliTerminalQuick"></div>
           <button class="mini-btn" id="cliTerminalClearBtn" type="button">清空输出</button>
         </div>
-        <div class="term-screen" id="cliTerminalScreen" tabindex="0" aria-label="终端输出"></div>
-        <form class="term-input-line" id="cliTerminalForm">
-          <span class="term-prompt">&gt;</span>
-          <input id="cliTerminalInput" type="text" autocomplete="off" spellcheck="false" placeholder="输入设备命令后回车…">
-          <button class="btn btn-primary" type="submit">发送</button>
-        </form>
+        <div class="term-console" id="cliTerminalConsole">
+          <div class="term-console-hint">点击终端直接输入 · Tab 补全命令 · ↑↓ 历史 · Ctrl+C 中断 · 选中复制 / Ctrl+V 粘贴</div>
+          <div class="term-screen" id="cliTerminalScreen" tabindex="0" aria-label="终端输出"></div>
+          <form class="term-input-line" id="cliTerminalForm">
+            <span class="term-prompt">&gt;</span>
+            <input id="cliTerminalInput" type="text" autocomplete="off" spellcheck="false" placeholder="直接在终端输入命令，Tab 补全…">
+            <button class="btn btn-primary" type="submit">发送</button>
+          </form>
+        </div>
       </div>
     </div>
   </div>

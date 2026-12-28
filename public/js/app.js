@@ -53,6 +53,10 @@ const state = {
   cliTerminalHostId: null,
   cliTerminalProtocol: '',
   cliTerminalWs: null,
+  cliTerminalHistory: [],
+  cliTerminalHistoryIndex: -1,
+  cliTerminalHistoryDraft: '',
+  cliTerminalCompletion: null,
   zparams: {
     tab: 'collection',
     loading: false,
@@ -1119,37 +1123,54 @@ function detailSensorsHtml(detail) {
     </div>`);
   };
 
-  // 温度与风扇做成紧凑双栏，放在同一行，减少纵向占用
+  // 温度与风扇做成同一行双栏卡片，紧凑展示；温度不显示百分比条
   const temps = sensors.temperature || [];
   const fans = sensors.fan || [];
   const miniTemp = (s) => {
     const level = tempLevel(s.value);
-    const pct = Math.max(0, Math.min(100, (Number(s.value) || 0)));
     return `<div class="sensor-mini sensor-temp ${level}" title="阈值：≥60℃ 关注，≥75℃ 严重 · ${esc(detailTime(s.clock))}">
+      <i class="sensor-mini-dot ${level}"></i>
       <span class="sensor-mini-label">${esc(s.label)}</span>
       <span class="sensor-mini-value detail-${level}">${esc(s.value)}${esc(s.unit || '℃')}</span>
-      <span class="sensor-mini-bar"><i class="${level}" style="width:${pct.toFixed(1)}%"></i></span>
     </div>`;
   };
   const miniFan = (s) => {
     const state = s.state === 'normal' ? 'ok' : (s.state === 'alarm' ? 'danger' : 'muted');
     return `<div class="sensor-mini sensor-fan ${state}" title="${esc(detailTime(s.clock))}">
+      <i class="sensor-mini-dot ${state}"></i>
       <span class="sensor-mini-label">${esc(s.label)}</span>
-      <span class="sensor-mini-value detail-${state}"><i class="sensor-state-dot ${state}"></i>${esc(s.text || s.value)}</span>
+      <span class="sensor-mini-value detail-${state}">${esc(s.text || s.value)}</span>
     </div>`;
   };
+  const tempSummary = (() => {
+    if (!temps.length) return '<span class="detail-strip-summary muted">暂无读数</span>';
+    const max = temps.reduce((a, b) => (Number(b.value) > Number(a.value) ? b : a), temps[0]);
+    const level = tempLevel(max.value);
+    return `<span class="detail-strip-summary ${level}">最高 ${esc(max.value)}${esc(max.unit || '℃')} · ${level === 'danger' ? '严重' : level === 'warn' ? '关注' : '正常'}</span>`;
+  })();
+  const fanSummary = (() => {
+    if (!fans.length) return '<span class="detail-strip-summary muted">无采集项</span>';
+    const bad = fans.filter((s) => s.state === 'alarm').length;
+    return `<span class="detail-strip-summary ${bad ? 'danger' : 'ok'}">${bad ? `${bad} 异常 · ${fans.length - bad} 正常` : `${fans.length} 正常`}</span>`;
+  })();
   if (temps.length || fans.length) {
     const stripHints = [];
     if (!temps.length) stripHints.push('未提供有效温度读数（0℃ 已过滤），可通过「CLI 登录」采集');
     if (!fans.length) stripHints.push('未提供风扇状态采集项');
     blocks.push(`<div class="detail-block detail-sensor-strip">
       <div class="detail-strip-row">
-        <div class="detail-strip-col">
-          <div class="detail-strip-title">温度<span class="detail-count">${temps.length}</span></div>
+        <div class="detail-strip-col sensor-card-temp">
+          <div class="detail-strip-head">
+            <div class="detail-strip-title"><svg class="strip-icon" viewBox="0 0 24 24"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0Z"/><path d="M12 11v6"/></svg>温度<span class="detail-count">${temps.length}</span></div>
+            ${tempSummary}
+          </div>
           <div class="sensor-mini-grid">${temps.length ? temps.map(miniTemp).join('') : '<span class="sensor-mini-empty">无有效读数</span>'}</div>
         </div>
-        <div class="detail-strip-col">
-          <div class="detail-strip-title">风扇<span class="detail-count">${fans.length}</span></div>
+        <div class="detail-strip-col sensor-card-fan">
+          <div class="detail-strip-head">
+            <div class="detail-strip-title"><svg class="strip-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 2-7 5-7s2 5-1 7M14 12c4 0 7 2 7 5s-5 2-7-1M12 14c0 4-2 7-5 7s-2-5 1-7M10 12c-4 0-7-2-7-5s5-2 7 1"/></svg>风扇<span class="detail-count">${fans.length}</span></div>
+            ${fanSummary}
+          </div>
           <div class="sensor-mini-grid">${fans.length ? fans.map(miniFan).join('') : '<span class="sensor-mini-empty">无采集项</span>'}</div>
         </div>
       </div>
@@ -1697,6 +1718,35 @@ const CLI_QUICK_COMMANDS = {
   ]
 };
 
+/** Tab 补全候选：按协议区分，历史命令会自动追加到候选表 */
+const CLI_COMPLETIONS = {
+  telnet: [
+    'terminal page-break disable', 'terminal length 0',
+    'show cpu-utilization', 'show memory', 'show interface', 'show interface brief',
+    'show interface status', 'show running-config', 'show startup-config',
+    'show version', 'show system', 'show vlan', 'show mac-address-table',
+    'show ip route', 'show ip interface brief', 'show arp', 'show lldp neighbor',
+    'show snmp', 'show clock', 'show log', 'show users', 'show environment',
+    'show fan', 'show temperature', 'show power', 'show transceiver',
+    'ping', 'traceroute', 'telnet', 'ssh', 'exit', 'logout', 'clear',
+    'enable', 'disable', 'configure terminal', 'end', 'write memory', 'reload'
+  ],
+  ssh: [
+    'screen-length 0 temporary', 'display cpu', 'display cpu-usage',
+    'display memory', 'display interface brief', 'display interface',
+    'display ip interface brief', 'display current-configuration',
+    'display saved-configuration', 'display version', 'display device',
+    'display environment', 'display fan', 'display temperature',
+    'display power', 'display vlan', 'display mac-address',
+    'display ip routing-table', 'display logbuffer', 'display users',
+    'display arp', 'display lldp neighbor-information', 'display clock',
+    'display transceiver', 'ping', 'tracert', 'ssh', 'telnet',
+    'system-view', 'quit', 'return', 'save force', 'reboot',
+    'undo terminal monitor', 'terminal monitor', 'exit', 'clear',
+    'ls', 'cd', 'pwd', 'cat', 'grep', 'top', 'df -h', 'free -m', 'uname -a', 'ifconfig', 'ip addr'
+  ]
+};
+
 function cliTerminalStatus(text, kind) {
   const el = $('cliTerminalStatus');
   if (!el) return;
@@ -1736,6 +1786,9 @@ function closeCliTerminal() {
   state.cliTerminalHostId = null;
   state.cliTerminalProtocol = '';
   state.cliTerminalInfo = null;
+  cliTerminalResetCompletion();
+  state.cliTerminalHistoryIndex = -1;
+  state.cliTerminalHistoryDraft = '';
   const modal = $('cliTerminalModal');
   if (modal) modal.hidden = true;
 }
@@ -1755,6 +1808,7 @@ function renderCliTerminalQuick() {
 
 function selectCliProtocol(proto) {
   state.cliTerminalProtocol = proto === 'telnet' ? 'telnet' : 'ssh';
+  cliTerminalResetCompletion();
   const port = $('termPort');
   if (port && (!port.value || port.value === '22' || port.value === '23')) {
     port.value = state.cliTerminalProtocol === 'telnet' ? '23' : '22';
@@ -1776,6 +1830,13 @@ function cliTerminalFormValues() {
   };
 }
 
+function sendCliRaw(data) {
+  const ws = state.cliTerminalWs;
+  if (!ws || ws.readyState !== 1) return false;
+  ws.send(JSON.stringify({ type: 'input', data: String(data || '') }));
+  return true;
+}
+
 function sendCliCommand(cmd) {
   const text = String(cmd || '').trim();
   if (!text) return;
@@ -1786,6 +1847,146 @@ function sendCliCommand(cmd) {
   }
   const eol = state.cliTerminalProtocol === 'telnet' ? '\r\n' : '\r';
   ws.send(JSON.stringify({ type: 'input', data: text + eol }));
+}
+
+/** 终端补全候选表（协议命令 + 本次会话历史命令） */
+function cliCompletionCandidates(protocol, history) {
+  const base = CLI_COMPLETIONS[protocol === 'telnet' ? 'telnet' : 'ssh'] || [];
+  const seen = new Set(base);
+  const out = base.slice();
+  for (const cmd of (history || [])) {
+    const text = String(cmd || '').trim();
+    if (text && !seen.has(text)) { seen.add(text); out.push(text); }
+  }
+  return out;
+}
+
+function cliCommonPrefix(list) {
+  if (!list || !list.length) return '';
+  let prefix = list[0];
+  for (const item of list.slice(1)) {
+    let i = 0;
+    while (i < prefix.length && i < item.length && prefix[i] === item[i]) i++;
+    prefix = prefix.slice(0, i);
+  }
+  return prefix;
+}
+
+/** 按当前光标前的词补全命令；多候选时给出公共前缀与候选列表 */
+function cliCompleteInput(value, protocol, history) {
+  const raw = String(value || '');
+  const m = /(^|\s)([^\s]*)$/.exec(raw);
+  const token = m ? m[2] : '';
+  const head = raw.slice(0, raw.length - token.length);
+  const rawLower = raw.toLowerCase();
+  const candidates = cliCompletionCandidates(protocol, history)
+    .filter((c) => c.toLowerCase().startsWith(rawLower));
+  if (!candidates.length) return { value: raw, candidates: [], appended: '', head };
+  const lcp = cliCommonPrefix(candidates);
+  let next = lcp.length > raw.length ? lcp : raw;
+  if (candidates.length === 1) next = candidates[0] + ' ';
+  return {
+    value: next,
+    candidates,
+    appended: candidates.length > 1 && lcp.length <= raw.length ? candidates.join('  ') : '',
+    head
+  };
+}
+
+function cliTerminalResetCompletion() {
+  state.cliTerminalCompletion = null;
+}
+
+function cliTerminalFocusInput() {
+  const input = $('cliTerminalInput');
+  if (input && typeof input.focus === 'function') {
+    try { input.focus(); } catch (_) {}
+  }
+}
+
+function cliTerminalCaretEnd(input) {
+  if (!input || typeof input.setSelectionRange !== 'function') return;
+  try {
+    const end = String(input.value || '').length;
+    input.setSelectionRange(end, end);
+  } catch (_) {}
+}
+
+/** Tab 补全：首次补公共前缀/列出候选，连续 Tab 在候选间循环 */
+function cliHandleTab(input, reverse) {
+  const c = state.cliTerminalCompletion;
+  if (c && c.candidates.length > 1) {
+    const step = reverse ? -1 : 1;
+    c.index = (c.index + step + c.candidates.length) % c.candidates.length;
+    input.value = c.candidates[c.index];
+    cliTerminalCaretEnd(input);
+    return;
+  }
+  const result = cliCompleteInput(input.value, state.cliTerminalProtocol, state.cliTerminalHistory);
+  if (!result.candidates.length) { cliTerminalResetCompletion(); return; }
+  input.value = result.value;
+  cliTerminalCaretEnd(input);
+  if (result.appended) {
+    cliTerminalAppend(`\n${result.appended}\n`);
+    state.cliTerminalCompletion = { index: 0, candidates: result.candidates };
+  } else {
+    cliTerminalResetCompletion();
+  }
+}
+
+function cliTerminalPushHistory(cmd) {
+  const text = String(cmd || '').trim();
+  if (!text) return;
+  const h = state.cliTerminalHistory;
+  if (h[h.length - 1] !== text) h.push(text);
+  if (h.length > 100) h.splice(0, h.length - 100);
+  state.cliTerminalHistoryIndex = -1;
+  state.cliTerminalHistoryDraft = '';
+}
+
+function cliTerminalHistoryPrev(input) {
+  const h = state.cliTerminalHistory;
+  if (!h.length) return;
+  if (state.cliTerminalHistoryIndex === -1) {
+    state.cliTerminalHistoryDraft = input.value;
+    state.cliTerminalHistoryIndex = h.length - 1;
+  } else if (state.cliTerminalHistoryIndex > 0) {
+    state.cliTerminalHistoryIndex--;
+  }
+  input.value = h[state.cliTerminalHistoryIndex];
+  cliTerminalCaretEnd(input);
+}
+
+function cliTerminalHistoryNext(input) {
+  const h = state.cliTerminalHistory;
+  if (state.cliTerminalHistoryIndex === -1) return;
+  if (state.cliTerminalHistoryIndex < h.length - 1) {
+    state.cliTerminalHistoryIndex++;
+    input.value = h[state.cliTerminalHistoryIndex];
+  } else {
+    state.cliTerminalHistoryIndex = -1;
+    input.value = state.cliTerminalHistoryDraft;
+  }
+  cliTerminalCaretEnd(input);
+}
+
+/** 多行粘贴按行依次发送，避免换行破坏设备行编辑；单行保留原生粘贴 */
+function cliTerminalHandlePaste(event) {
+  const input = event.target;
+  const text = event.clipboardData && typeof event.clipboardData.getData === 'function'
+    ? event.clipboardData.getData('text') : '';
+  if (!text || !/[\r\n]/.test(text)) return;
+  event.preventDefault();
+  const lines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  if (!lines.length) return;
+  input.value = '';
+  cliTerminalResetCompletion();
+  lines.forEach((line, i) => {
+    setTimeout(() => {
+      cliTerminalPushHistory(line);
+      sendCliCommand(line);
+    }, i * 80);
+  });
 }
 
 /** 打开设备 CLI 终端：所有设备均可用，可选 SSH / Telnet 并手工输入凭据 */
@@ -1802,6 +2003,9 @@ async function openCliTerminal(hostId) {
   $('cliTerminalQuick').innerHTML = '';
   cliTerminalStatus('连接中…', 'warn');
   $('termPass').value = '';
+  cliTerminalResetCompletion();
+  state.cliTerminalHistoryIndex = -1;
+  state.cliTerminalHistoryDraft = '';
 
   let info;
   try {
@@ -1849,6 +2053,7 @@ function connectCliTerminal(hostId, values) {
   $('cliTerminalInfo').textContent = `${protoLabel} ${v.host}:${v.port} · 用户 ${v.username || '—'}${v.password ? '（本次会话手工凭据）' : '（口令留空时使用 Zabbix 宏凭据）'}`;
   renderCliTerminalQuick();
   $('cliTerminalScreen').textContent = '';
+  cliTerminalResetCompletion();
   cliTerminalStatus('连接中…', 'warn');
   const disconnectBtn = $('cliTerminalReconnect');
   if (disconnectBtn) disconnectBtn.hidden = false;
@@ -4001,7 +4206,10 @@ function bindEvents() {
   $('cliTerminalModal').addEventListener('click', (event) => {
     if (event.target === $('cliTerminalModal')) closeCliTerminal();
     const q = event.target.closest && event.target.closest('[data-term-cmd]');
-    if (q) sendCliCommand(q.dataset.termCmd);
+    if (q) {
+      cliTerminalPushHistory(q.dataset.termCmd);
+      sendCliCommand(q.dataset.termCmd);
+    }
   });
   $('cliTerminalReconnect').addEventListener('click', disconnectCliTerminal);
   $('cliTerminalClearBtn').addEventListener('click', () => {
@@ -4017,14 +4225,73 @@ function bindEvents() {
     if (btn) selectCliProtocol(btn.dataset.termProto);
   });
   window.addEventListener('beforeunload', closeCliTerminal);
+  // 点击终端任意空白处直接聚焦命令输入（有选中文本时放行复制）
+  const consoleEl = $('cliTerminalConsole');
+  if (consoleEl && consoleEl.addEventListener) {
+    consoleEl.addEventListener('click', (event) => {
+      if (event.target && event.target.closest && event.target.closest('button')) return;
+      const sel = typeof window !== 'undefined' && window.getSelection
+        ? String(window.getSelection() || '') : '';
+      if (sel) return;
+      cliTerminalFocusInput();
+    });
+  }
+  // 焦点落在输出区时，直接键入字符自动转入命令输入
+  $('cliTerminalScreen').addEventListener('keydown', (event) => {
+    if (!event.key || event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
+    const input = $('cliTerminalInput');
+    if (!input) return;
+    event.preventDefault();
+    cliTerminalFocusInput();
+    input.value = String(input.value || '') + event.key;
+  });
+  $('cliTerminalInput').addEventListener('keydown', (event) => {
+    const input = event.target;
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      cliHandleTab(input, event.shiftKey);
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      cliTerminalHistoryPrev(input);
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      cliTerminalHistoryNext(input);
+      return;
+    }
+    if (event.key === 'c' && (event.ctrlKey || event.metaKey)) {
+      const sel = typeof window !== 'undefined' && window.getSelection
+        ? String(window.getSelection() || '') : '';
+      if (sel) return; // 有选中文本时保持浏览器默认复制
+      event.preventDefault();
+      if (sendCliRaw('\x03')) cliTerminalAppend('^C\n');
+      return;
+    }
+    if (event.key === 'l' && event.ctrlKey) {
+      event.preventDefault();
+      const screen = $('cliTerminalScreen');
+      if (screen) screen.textContent = '';
+      return;
+    }
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      cliTerminalResetCompletion();
+    }
+  });
+  $('cliTerminalInput').addEventListener('paste', cliTerminalHandlePaste);
+  $('cliTerminalInput').addEventListener('input', cliTerminalResetCompletion);
   $('cliTerminalForm').addEventListener('submit', (event) => {
     event.preventDefault();
     const input = $('cliTerminalInput');
     const cmd = String(input.value || '').trim();
     if (!cmd) return;
     input.value = '';
+    cliTerminalResetCompletion();
+    cliTerminalPushHistory(cmd);
     sendCliCommand(cmd);
-    if (typeof input.focus === 'function') input.focus();
+    cliTerminalFocusInput();
   });
   $('closeDeviceDetailModal').addEventListener('click', closeDeviceDetail);
   $('reloadDeviceDetail').addEventListener('click', reloadDeviceDetail);
