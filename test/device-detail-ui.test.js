@@ -241,7 +241,7 @@ const sandbox = {
 const ctx = vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(APP, 'utf8'), ctx, { filename: 'app.js' });
 
-const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevices, loadInterfaceChart, formatBps, formatBytes, formatUptime, cliTerminalAppend, cliTerminalStatus, sendCliCommand, sendCliRaw, cliCompletionCandidates, cliCompleteInput, cliHandleTab, cliTerminalPushHistory, cliTerminalHistoryPrev, cliTerminalHistoryNext, cliTerminalHandlePaste, closeCliTerminal, openDeviceModal, enableCliCollect, state })', ctx);
+const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevices, loadInterfaceChart, formatBps, formatBytes, formatUptime, cliTerminalAppend, cliTerminalStatus, sendCliCommand, sendCliRaw, cliCompletionCandidates, cliCompleteInput, cliHandleTab, cliReadInput, cliWriteInput, cliTerminalPushHistory, cliTerminalHistoryPrev, cliTerminalHistoryNext, cliTerminalHandlePaste, closeCliTerminal, openDeviceModal, enableCliCollect, state })', ctx);
 
 (async () => {
   console.log('=== 设备列表里的名称是详情入口 ===');
@@ -430,7 +430,10 @@ const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevi
   has(page, 'id="cliLoginBtn"', '详情弹窗应有 CLI 登录按钮');
   has(page, 'id="cliTerminalModal"', '应有 CLI 终端弹窗');
   has(page, 'id="cliTerminalScreen"', '应有终端输出区域');
-  has(page, 'id="cliTerminalForm"', '应有终端命令输入表单');
+  has(page, 'id="cliTerminalInputLine"', '终端应有黑窗口内联输入行');
+  has(page, 'id="cliTerminalInput" contenteditable="true"', '命令输入应直接在黑窗口内联编辑');
+  check('终端不应保留独立文本输入框与发送按钮', () =>
+    !page.includes('<input id="cliTerminalInput"') && !page.includes('id="cliTerminalForm"'));
 
   console.log('\n=== CLI 终端入口 ===');
   api.state.deviceDetail = DETAIL;
@@ -507,6 +510,18 @@ const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevi
     preventDefault() { prevented = true; }
   });
   check('多行粘贴应阻止默认并逐行发送', () => prevented === true && pasteInput.value === '');
+  api.cliWriteInput(pasteInput, 'display version');
+  eq(api.cliReadInput(pasteInput), 'display version', '黑窗口内联输入行应可读写纯文本');
+  api.cliWriteInput(pasteInput, 'display ver\n');
+  eq(api.cliReadInput(pasteInput), 'display ver', '内联输入行应剔除换行');
+  let singlePrevented = false;
+  api.cliTerminalHandlePaste({
+    target: pasteInput,
+    clipboardData: { getData: () => ' <b>display cpu</b> ' },
+    preventDefault() { singlePrevented = true; }
+  });
+  check('单行粘贴应作为纯文本插入且不解析 HTML', () =>
+    singlePrevented === true && api.cliReadInput(pasteInput).includes('<b>display cpu</b>'));
 
   console.log('\n=== 新增设备：SNMP 优先与 CLI 兜底 ===');
   has(page, 'id="testSnmpBtn"', '新增设备弹窗应有 SNMP 检测按钮');

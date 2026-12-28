@@ -1897,19 +1897,66 @@ function cliTerminalResetCompletion() {
   state.cliTerminalCompletion = null;
 }
 
+/** 读取黑窗口内联输入行的纯文本（兼容 contenteditable 与极简 DOM 桩） */
+function cliReadInput(el) {
+  return String((el && (el.textContent || el.value)) || '').replace(/[\r\n]+/g, '');
+}
+
+/** 写入黑窗口内联输入行的纯文本，并把光标移到末尾 */
+function cliWriteInput(el, text) {
+  if (!el) return;
+  const clean = String(text == null ? '' : text).replace(/[\r\n]+/g, '');
+  if ('textContent' in el) el.textContent = clean;
+  if ('value' in el) el.value = clean;
+  cliTerminalCaretEnd(el);
+}
+
 function cliTerminalFocusInput() {
   const input = $('cliTerminalInput');
   if (input && typeof input.focus === 'function') {
     try { input.focus(); } catch (_) {}
+    cliTerminalCaretEnd(input);
   }
 }
 
 function cliTerminalCaretEnd(input) {
-  if (!input || typeof input.setSelectionRange !== 'function') return;
-  try {
-    const end = String(input.value || '').length;
-    input.setSelectionRange(end, end);
-  } catch (_) {}
+  if (!input) return;
+  const sel = typeof window !== 'undefined' && window.getSelection ? window.getSelection() : null;
+  if (sel && typeof document !== 'undefined' && document.createRange) {
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(input);
+      range.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return;
+    } catch (_) {}
+  }
+  if (typeof input.setSelectionRange === 'function') {
+    try {
+      const end = cliReadInput(input).length;
+      input.setSelectionRange(end, end);
+    } catch (_) {}
+  }
+}
+
+/** 在 contenteditable 当前光标处插入纯文本（防富文本 HTML 注入） */
+function cliTerminalInsertText(el, text) {
+  const sel = typeof window !== 'undefined' && window.getSelection ? window.getSelection() : null;
+  if (sel && sel.rangeCount && typeof el.contains === 'function' && el.contains(sel.anchorNode)) {
+    try {
+      const range = sel.getRangeAt(0);
+      range.deleteContents();
+      const node = document.createTextNode(text);
+      range.insertNode(node);
+      range.setStartAfter(node);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return;
+    } catch (_) {}
+  }
+  cliWriteInput(el, cliReadInput(el) + text);
 }
 
 /** Tab 补全：首次补公共前缀/列出候选，连续 Tab 在候选间循环 */
@@ -1918,14 +1965,12 @@ function cliHandleTab(input, reverse) {
   if (c && c.candidates.length > 1) {
     const step = reverse ? -1 : 1;
     c.index = (c.index + step + c.candidates.length) % c.candidates.length;
-    input.value = c.candidates[c.index];
-    cliTerminalCaretEnd(input);
+    cliWriteInput(input, c.candidates[c.index]);
     return;
   }
-  const result = cliCompleteInput(input.value, state.cliTerminalProtocol, state.cliTerminalHistory);
+  const result = cliCompleteInput(cliReadInput(input), state.cliTerminalProtocol, state.cliTerminalHistory);
   if (!result.candidates.length) { cliTerminalResetCompletion(); return; }
-  input.value = result.value;
-  cliTerminalCaretEnd(input);
+  cliWriteInput(input, result.value);
   if (result.appended) {
     cliTerminalAppend(`\n${result.appended}\n`);
     state.cliTerminalCompletion = { index: 0, candidates: result.candidates };
@@ -1948,13 +1993,12 @@ function cliTerminalHistoryPrev(input) {
   const h = state.cliTerminalHistory;
   if (!h.length) return;
   if (state.cliTerminalHistoryIndex === -1) {
-    state.cliTerminalHistoryDraft = input.value;
+    state.cliTerminalHistoryDraft = cliReadInput(input);
     state.cliTerminalHistoryIndex = h.length - 1;
   } else if (state.cliTerminalHistoryIndex > 0) {
     state.cliTerminalHistoryIndex--;
   }
-  input.value = h[state.cliTerminalHistoryIndex];
-  cliTerminalCaretEnd(input);
+  cliWriteInput(input, h[state.cliTerminalHistoryIndex]);
 }
 
 function cliTerminalHistoryNext(input) {
@@ -1962,24 +2006,29 @@ function cliTerminalHistoryNext(input) {
   if (state.cliTerminalHistoryIndex === -1) return;
   if (state.cliTerminalHistoryIndex < h.length - 1) {
     state.cliTerminalHistoryIndex++;
-    input.value = h[state.cliTerminalHistoryIndex];
+    cliWriteInput(input, h[state.cliTerminalHistoryIndex]);
   } else {
     state.cliTerminalHistoryIndex = -1;
-    input.value = state.cliTerminalHistoryDraft;
+    cliWriteInput(input, state.cliTerminalHistoryDraft);
   }
-  cliTerminalCaretEnd(input);
 }
 
-/** 多行粘贴按行依次发送，避免换行破坏设备行编辑；单行保留原生粘贴 */
+/** 粘贴：单行插入纯文本，多行按行依次发送，避免换行破坏设备行编辑 */
 function cliTerminalHandlePaste(event) {
   const input = event.target;
   const text = event.clipboardData && typeof event.clipboardData.getData === 'function'
     ? event.clipboardData.getData('text') : '';
-  if (!text || !/[\r\n]/.test(text)) return;
+  if (!text) return;
   event.preventDefault();
-  const lines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const clean = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  if (!clean.includes('\n')) {
+    cliTerminalInsertText(input, clean);
+    cliTerminalResetCompletion();
+    return;
+  }
+  const lines = clean.split('\n').map((s) => s.trim()).filter(Boolean);
   if (!lines.length) return;
-  input.value = '';
+  cliWriteInput(input, '');
   cliTerminalResetCompletion();
   lines.forEach((line, i) => {
     setTimeout(() => {
@@ -1999,6 +2048,7 @@ async function openCliTerminal(hostId) {
   state.cliTerminalHostId = id;
   $('cliTerminalTitle').textContent = 'CLI 终端 · 连接中…';
   $('cliTerminalScreen').textContent = '';
+  cliWriteInput($('cliTerminalInput'), '');
   $('cliTerminalInfo').textContent = '正在读取设备 CLI 登录配置…';
   $('cliTerminalQuick').innerHTML = '';
   cliTerminalStatus('连接中…', 'warn');
@@ -2096,10 +2146,8 @@ function connectCliTerminal(hostId, values) {
     cliTerminalStatus('连接失败', 'err');
     cliTerminalAppend('\n[错误] 无法连接设备，请检查协议、端口、用户名与口令。\n');
   });
-  setTimeout(() => {
-    const input = $('cliTerminalInput');
-    if (input && typeof input.focus === 'function') input.focus();
-  }, 60);
+  cliWriteInput($('cliTerminalInput'), '');
+  setTimeout(cliTerminalFocusInput, 60);
 }
 
 /** 重新拉取设备详情 */
@@ -4225,28 +4273,39 @@ function bindEvents() {
     if (btn) selectCliProtocol(btn.dataset.termProto);
   });
   window.addEventListener('beforeunload', closeCliTerminal);
-  // 点击终端任意空白处直接聚焦命令输入（有选中文本时放行复制）
+  // 点击黑窗口任意空白处直接聚焦内联输入行（有选中文本时放行复制）
   const consoleEl = $('cliTerminalConsole');
   if (consoleEl && consoleEl.addEventListener) {
     consoleEl.addEventListener('click', (event) => {
       if (event.target && event.target.closest && event.target.closest('button')) return;
+      if (event.target === $('cliTerminalInput')) return;
       const sel = typeof window !== 'undefined' && window.getSelection
         ? String(window.getSelection() || '') : '';
       if (sel) return;
       cliTerminalFocusInput();
     });
   }
-  // 焦点落在输出区时，直接键入字符自动转入命令输入
+  // 焦点落在输出区时，直接键入字符自动转入内联输入
   $('cliTerminalScreen').addEventListener('keydown', (event) => {
     if (!event.key || event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
     const input = $('cliTerminalInput');
     if (!input) return;
     event.preventDefault();
     cliTerminalFocusInput();
-    input.value = String(input.value || '') + event.key;
+    cliTerminalInsertText(input, event.key);
   });
   $('cliTerminalInput').addEventListener('keydown', (event) => {
     const input = event.target;
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      const cmd = cliReadInput(input).trim();
+      cliWriteInput(input, '');
+      cliTerminalResetCompletion();
+      if (!cmd) return;
+      cliTerminalPushHistory(cmd);
+      sendCliCommand(cmd);
+      return;
+    }
     if (event.key === 'Tab') {
       event.preventDefault();
       cliHandleTab(input, event.shiftKey);
@@ -4281,17 +4340,12 @@ function bindEvents() {
     }
   });
   $('cliTerminalInput').addEventListener('paste', cliTerminalHandlePaste);
-  $('cliTerminalInput').addEventListener('input', cliTerminalResetCompletion);
-  $('cliTerminalForm').addEventListener('submit', (event) => {
-    event.preventDefault();
+  $('cliTerminalInput').addEventListener('input', () => {
     const input = $('cliTerminalInput');
-    const cmd = String(input.value || '').trim();
-    if (!cmd) return;
-    input.value = '';
+    if (input && /[\r\n]/.test(String(input.textContent || ''))) {
+      cliWriteInput(input, cliReadInput(input));
+    }
     cliTerminalResetCompletion();
-    cliTerminalPushHistory(cmd);
-    sendCliCommand(cmd);
-    cliTerminalFocusInput();
   });
   $('closeDeviceDetailModal').addEventListener('click', closeDeviceDetail);
   $('reloadDeviceDetail').addEventListener('click', reloadDeviceDetail);

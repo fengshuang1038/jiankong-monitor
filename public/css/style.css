@@ -970,22 +970,20 @@ body.resizing, body.resizing * { cursor: ns-resize !important; user-select: none
   outline: none; user-select: text;
 }
 .term-screen::selection { background: #38bdf8; color: #0f172a; }
-.term-input-line {
-  display: flex; align-items: center; gap: 8px; flex: none;
-  padding: 7px 12px; background: #0f172a; border-top: 1px solid #1e293b;
+.term-inline-line {
+  display: flex; align-items: flex-start; gap: 8px; flex: none;
+  padding: 2px 14px 12px; background: #0f172a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12px; line-height: 1.55; color: #e2e8f0;
 }
 .term-prompt {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-weight: 700; color: #38bdf8; font-size: 13px;
+  font-family: inherit; font-weight: 700; color: #38bdf8; font-size: 12px; line-height: 1.55;
 }
-.term-input-line input {
-  flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid #334155;
-  border-radius: 6px; outline: 0; font-size: 12px; background: #1e293b; color: #f8fafc;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+.term-inline-input {
+  flex: 1; min-width: 0; min-height: 1.55em; outline: none; caret-color: #38bdf8;
+  white-space: pre-wrap; word-break: break-all; user-select: text;
 }
-.term-input-line input::placeholder { color: #64748b; }
-.term-input-line input:focus { border-color: #38bdf8; box-shadow: 0 0 0 2px rgba(56, 189, 248, .15); }
-.term-input-line .btn { height: 28px; padding: 3px 12px; font-size: 11px; }
+.term-inline-input:empty::before { content: '直接输入命令，回车执行…'; color: #64748b; pointer-events: none; }
 
 /* 设备列表统一「操作」下拉菜单 */
 .dev-action-menu {
