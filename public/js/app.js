@@ -47,6 +47,10 @@ const state = {
   deviceDetailExpanded: false,
   // 接口流量曲线面板：{ hostId, name, range, loading, data, error }
   deviceInterfaceChart: null,
+  // CLI 交互式终端
+  cliTerminalHostId: null,
+  cliTerminalProtocol: '',
+  cliTerminalWs: null,
   zparams: {
     tab: 'collection',
     loading: false,
@@ -1536,8 +1540,11 @@ function renderDeviceDetail() {
   const cli = host.cliSource;
   const cliNote = cli
     ? `<div class="detail-note detail-note-cli">该设备的 <b>${esc(cli.metricLabel || 'CPU / 内存')}</b> 由 <b>${esc(cli.channelLabel || '')}</b> 命令行采集
-        （${esc(cli.viaLabel || '')}）—— 设备侧不提供对应 SNMP MIB，SNMP 通道仅用于接口与设备基础信息。</div>`
+        （${esc(cli.viaLabel || '')}）—— 设备侧不提供对应 SNMP MIB，SNMP 通道仅用于接口与设备基础信息。
+        点击右上角「CLI 登录」可直接登录该设备执行命令。</div>`
     : '';
+  const loginBtn = $('cliLoginBtn');
+  if (loginBtn) loginBtn.hidden = !cli;
   const usage = `<div class="detail-block">
     <div class="detail-block-title">资源占用率</div>
     <div class="detail-usage-grid">
@@ -1602,6 +1609,154 @@ function closeDeviceDetail() {
   state.deviceDetailHostId = null;
   state.deviceInterfaceChart = null;
   state.deviceDetailKeyword = '';
+  closeCliTerminal();
+}
+
+/* ---------- 设备 CLI 交互式终端（SSH / Telnet） ---------- */
+
+const CLI_QUICK_COMMANDS = {
+  telnet: [
+    ['关闭分页', 'terminal page-break disable'],
+    ['CPU', 'show cpu-utilization'],
+    ['内存', 'show memory'],
+    ['接口', 'show interface']
+  ],
+  ssh: [
+    ['关闭分页', 'screen-length 0 temporary'],
+    ['CPU', 'display cpu'],
+    ['内存', 'display memory'],
+    ['接口概要', 'display interface brief']
+  ]
+};
+
+function cliTerminalStatus(text, kind) {
+  const el = $('cliTerminalStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.className = `term-status${kind ? ' ' + kind : ''}`;
+}
+
+function cliTerminalAppend(data) {
+  const screen = $('cliTerminalScreen');
+  if (!screen) return;
+  // 去掉 ANSI 控制序列，纯文本渲染（textContent 天然防 XSS）
+  const clean = String(data == null ? '' : data)
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[()][A-Za-z0-9]/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n');
+  const buf = String(screen.textContent || '') + clean;
+  screen.textContent = buf.length > 200000 ? buf.slice(-200000) : buf;
+  screen.scrollTop = screen.scrollHeight;
+}
+
+function closeCliTerminal() {
+  const ws = state.cliTerminalWs;
+  state.cliTerminalWs = null;
+  state.cliTerminalHostId = null;
+  state.cliTerminalProtocol = '';
+  if (ws) {
+    try { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'close' })); } catch (_) {}
+    try { ws.close(); } catch (_) {}
+  }
+  const modal = $('cliTerminalModal');
+  if (modal) modal.hidden = true;
+}
+
+function sendCliCommand(cmd) {
+  const text = String(cmd || '').trim();
+  if (!text) return;
+  const ws = state.cliTerminalWs;
+  if (!ws || ws.readyState !== 1) {
+    cliTerminalAppend('\n[终端未连接]\n');
+    return;
+  }
+  const eol = state.cliTerminalProtocol === 'telnet' ? '\r\n' : '\r';
+  ws.send(JSON.stringify({ type: 'input', data: text + eol }));
+}
+
+/** 打开设备 CLI 终端（凭据由服务端从 Zabbix 宏读取，前端不可见） */
+async function openCliTerminal(hostId) {
+  const id = String(hostId || '');
+  if (!id) return;
+  const modal = $('cliTerminalModal');
+  if (modal) modal.hidden = false;
+  $('cliTerminalTitle').textContent = 'CLI 终端 · 连接中…';
+  $('cliTerminalScreen').textContent = '';
+  $('cliTerminalInfo').textContent = '正在读取设备 CLI 登录配置…';
+  $('cliTerminalQuick').innerHTML = '';
+  cliTerminalStatus('连接中…', 'warn');
+
+  let info;
+  try {
+    info = await api(`/api/hosts/terminal-info?hostid=${encodeURIComponent(id)}`);
+  } catch (err) {
+    cliTerminalStatus('配置读取失败', 'err');
+    cliTerminalAppend(`\n[错误] ${err.message}\n`);
+    return;
+  }
+  if (!info || !info.available) {
+    const reason = (info && info.reason) || '该设备未配置 SSH / Telnet 登录';
+    cliTerminalStatus('不可登录', 'err');
+    $('cliTerminalInfo').textContent = reason;
+    cliTerminalAppend(`\n[提示] ${reason}\n`);
+    return;
+  }
+  connectCliTerminal(id, info);
+}
+
+function connectCliTerminal(hostId, info) {
+  if (state.cliTerminalWs) closeCliTerminal();
+  const target = info || { protocol: 'ssh', host: '', port: 22, username: '' };
+  const protoLabel = String(target.protocol || 'ssh').toUpperCase();
+  state.cliTerminalHostId = String(hostId);
+  state.cliTerminalProtocol = target.protocol;
+  $('cliTerminalTitle').textContent = `CLI 终端 · ${protoLabel} · ${target.host || hostId}`;
+  $('cliTerminalInfo').textContent = `${protoLabel} ${target.host}:${target.port} · 用户 ${target.username || '—'}（登录凭据由 Zabbix 主机宏提供，仅在服务端使用）`;
+  const quick = CLI_QUICK_COMMANDS[target.protocol] || [];
+  $('cliTerminalQuick').innerHTML = quick.map(([label, cmd]) =>
+    `<button class="term-quick-btn" data-term-cmd="${esc(cmd)}" title="${esc(cmd)}">${esc(label)}</button>`
+  ).join('');
+  $('cliTerminalScreen').textContent = '';
+  cliTerminalStatus('连接中…', 'warn');
+
+  const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  let ws;
+  try {
+    ws = new WebSocket(`${scheme}//${location.host}/api/hosts/terminal`);
+  } catch (err) {
+    cliTerminalStatus('连接失败', 'err');
+    cliTerminalAppend(`\n[错误] 无法创建终端连接：${err.message}\n`);
+    return;
+  }
+  state.cliTerminalWs = ws;
+  ws.addEventListener('open', () => {
+    ws.send(JSON.stringify({ type: 'open', hostid: String(hostId) }));
+  });
+  ws.addEventListener('message', (event) => {
+    let msg;
+    try { msg = JSON.parse(event.data); } catch (_) { return; }
+    if (msg.type === 'output') cliTerminalAppend(msg.data);
+    else if (msg.type === 'status') {
+      if (msg.state === 'connected') cliTerminalStatus('已连接', 'ok');
+      else if (msg.state === 'connecting') cliTerminalStatus('连接中…', 'warn');
+      else if (msg.state === 'error') cliTerminalStatus('连接失败', 'err');
+      else if (msg.state === 'closed') cliTerminalStatus('已断开', 'muted');
+      if (msg.message) cliTerminalAppend(`\n[${msg.state === 'error' ? '错误' : '状态'}] ${msg.message}\n`);
+    } else if (msg.type === 'error' && msg.message) {
+      cliTerminalAppend(`\n[错误] ${msg.message}\n`);
+    }
+  });
+  ws.addEventListener('close', () => {
+    if (state.cliTerminalWs === ws) cliTerminalStatus('已断开', 'muted');
+  });
+  ws.addEventListener('error', () => {
+    cliTerminalStatus('连接失败', 'err');
+    cliTerminalAppend('\n[错误] 无法连接设备，请检查网络、端口与 Zabbix 主机宏中的登录凭据。\n');
+  });
+  setTimeout(() => {
+    const input = $('cliTerminalInput');
+    if (input && typeof input.focus === 'function') input.focus();
+  }, 60);
 }
 
 /** 重新拉取设备详情 */
@@ -3605,6 +3760,29 @@ function bindEvents() {
   $('submitDevice').addEventListener('click', submitDevice);
 
   // ---- 设备详情（点击设备名称打开）----
+  $('cliLoginBtn').addEventListener('click', () => {
+    if (state.deviceDetailHostId) openCliTerminal(state.deviceDetailHostId);
+  });
+  $('closeCliTerminalModal').addEventListener('click', closeCliTerminal);
+  $('cliTerminalModal').addEventListener('click', (event) => {
+    if (event.target === $('cliTerminalModal')) closeCliTerminal();
+    const q = event.target.closest && event.target.closest('[data-term-cmd]');
+    if (q) sendCliCommand(q.dataset.termCmd);
+  });
+  $('cliTerminalReconnect').addEventListener('click', () => {
+    if (!state.cliTerminalHostId) return;
+    closeCliTerminal();
+    openCliTerminal(state.cliTerminalHostId);
+  });
+  $('cliTerminalForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const input = $('cliTerminalInput');
+    const cmd = String(input.value || '').trim();
+    if (!cmd) return;
+    input.value = '';
+    sendCliCommand(cmd);
+    if (typeof input.focus === 'function') input.focus();
+  });
   $('closeDeviceDetailModal').addEventListener('click', closeDeviceDetail);
   $('reloadDeviceDetail').addEventListener('click', reloadDeviceDetail);
   $('deviceDetailModal').addEventListener('click', (event) => {
@@ -3811,6 +3989,7 @@ function bindEvents() {
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     if (!$('deviceModal').hidden) closeDeviceModal();
+    if (!$('cliTerminalModal').hidden) closeCliTerminal();
     if (!$('deviceDetailModal').hidden) closeDeviceDetail();
     if (!$('importDeviceModal').hidden) closeImportDeviceModal();
     if (!$('importTemplateModal').hidden) closeImportTemplateModal();

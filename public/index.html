@@ -373,12 +373,37 @@
       <div class="modal-head">
         <h2 id="deviceDetailTitle">设备详情</h2>
         <div class="detail-head-actions">
+          <button class="btn btn-ghost" id="cliLoginBtn" hidden title="通过 SSH / Telnet 登录设备执行命令">CLI 登录</button>
           <button class="btn btn-ghost" id="reloadDeviceDetail" title="重新拉取该设备的最新数据">刷新</button>
           <button class="modal-close" id="closeDeviceDetailModal" aria-label="关闭">×</button>
         </div>
       </div>
       <div class="modal-body" id="deviceDetailBody">
         <div class="empty">加载中…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设备 CLI 交互式终端（SSH / Telnet） -->
+  <div class="modal-overlay" id="cliTerminalModal" hidden>
+    <div class="modal modal-term">
+      <div class="modal-head">
+        <h2 id="cliTerminalTitle">CLI 终端</h2>
+        <div class="detail-head-actions">
+          <span class="term-status" id="cliTerminalStatus">未连接</span>
+          <button class="btn btn-ghost" id="cliTerminalReconnect" title="重新建立连接">重连</button>
+          <button class="modal-close" id="closeCliTerminalModal" aria-label="关闭">×</button>
+        </div>
+      </div>
+      <div class="modal-body term-body">
+        <div class="term-info" id="cliTerminalInfo"></div>
+        <div class="term-quick" id="cliTerminalQuick"></div>
+        <div class="term-screen" id="cliTerminalScreen" tabindex="0" aria-label="终端输出"></div>
+        <form class="term-input-line" id="cliTerminalForm">
+          <span class="term-prompt">&gt;</span>
+          <input id="cliTerminalInput" type="text" autocomplete="off" spellcheck="false" placeholder="输入设备命令后回车…">
+          <button class="btn btn-primary" type="submit">发送</button>
+        </form>
       </div>
     </div>
   </div>

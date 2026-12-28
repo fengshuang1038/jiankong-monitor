@@ -241,7 +241,7 @@ const sandbox = {
 const ctx = vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(APP, 'utf8'), ctx, { filename: 'app.js' });
 
-const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevices, loadInterfaceChart, formatBps, formatBytes, formatUptime, state })', ctx);
+const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevices, loadInterfaceChart, formatBps, formatBytes, formatUptime, cliTerminalAppend, cliTerminalStatus, sendCliCommand, closeCliTerminal, state })', ctx);
 
 (async () => {
   console.log('=== 设备列表里的名称是详情入口 ===');
@@ -427,6 +427,34 @@ const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevi
   has(page, 'id="deviceDetailModal"', '应有详情弹窗容器');
   has(page, 'id="deviceDetailBody"', '应有详情内容容器');
   has(page, 'id="reloadDeviceDetail"', '应有刷新按钮');
+  has(page, 'id="cliLoginBtn"', '详情弹窗应有 CLI 登录按钮');
+  has(page, 'id="cliTerminalModal"', '应有 CLI 终端弹窗');
+  has(page, 'id="cliTerminalScreen"', '应有终端输出区域');
+  has(page, 'id="cliTerminalForm"', '应有终端命令输入表单');
+
+  console.log('\n=== CLI 终端入口 ===');
+  api.state.deviceDetail = DETAIL;
+  api.state.deviceDetail.host.cliSource = { channel: 'telnet', channelLabel: 'Telnet', viaLabel: 'Telnet 采集项', metricLabel: 'CPU / 内存' };
+  api.renderDeviceDetail();
+  check('有 CLI 采集来源的设备应显示登录按钮', () => getEl('cliLoginBtn').hidden === false);
+  api.state.deviceDetail.host.cliSource = null;
+  api.renderDeviceDetail();
+  check('无 CLI 采集来源的设备应隐藏登录按钮', () => getEl('cliLoginBtn').hidden === true);
+
+  api.cliTerminalAppend('\x1b[32mUsername: raisecom\x1b[0m\r\n<b>ok</b>');
+  eq(getEl('cliTerminalScreen').textContent, 'Username: raisecom\n<b>ok</b>', '终端输出应去除 ANSI 且按纯文本渲染');
+  api.cliTerminalStatus('已连接', 'ok');
+  check('终端状态应带样式类', () => getEl('cliTerminalStatus').className === 'term-status ok' && getEl('cliTerminalStatus').textContent === '已连接');
+  const sent = [];
+  api.state.cliTerminalProtocol = 'telnet';
+  api.state.cliTerminalWs = { readyState: 1, send: (s) => sent.push(JSON.parse(s)), close() {} };
+  api.sendCliCommand('show interface');
+  eq(sent[0].data, 'show interface\r\n', 'Telnet 命令应以 CRLF 结尾');
+  api.state.cliTerminalProtocol = 'ssh';
+  api.sendCliCommand('display cpu');
+  eq(sent[1].data, 'display cpu\r', 'SSH 命令应以 CR 结尾');
+  api.closeCliTerminal();
+  check('关闭终端应清理会话', () => api.state.cliTerminalWs === null && getEl('cliTerminalModal').hidden === true);
 
   console.log(`\n通过 ${pass} 项，失败 ${fail} 项`);
   if (fail) process.exit(1);

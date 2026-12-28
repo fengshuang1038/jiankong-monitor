@@ -14,6 +14,7 @@ const zparams = require('./lib/zabbix-params');
 const serverConf = require('./lib/server-conf');
 const ops = require('./lib/ops');
 const publicUrl = require('./lib/public-url');
+const cliTerminal = require('./lib/cli-terminal');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MIME = {
@@ -254,6 +255,19 @@ async function handleApi(req, res, pathname) {
 
   if (pathname === '/api/config' && req.method === 'GET') {
     return sendJson(res, 200, zabbix.publicConfig(config));
+  }
+
+  // 设备详情「CLI 登录」入口的元信息（只返回协议/地址/端口/用户名，绝不返回口令）
+  if (pathname === '/api/hosts/terminal-info' && req.method === 'GET') {
+    if (isDemo()) return sendJson(res, 200, { available: false, reason: '演示模式不支持设备终端登录' });
+    const hostId = (query.get('hostid') || '').trim();
+    try {
+      const target = await cliTerminal.resolveCliTarget(hostId);
+      return sendJson(res, 200, cliTerminal.publicTargetInfo(target));
+    } catch (err) {
+      if (isAuthError(err)) return sendJson(res, 200, { available: false, reason: 'Zabbix 登录失败，请检查连接配置' });
+      return sendJson(res, 502, { available: false, reason: '读取 CLI 登录配置失败：' + err.message });
+    }
   }
 
   if (pathname === '/api/config' && req.method === 'POST') {
@@ -720,6 +734,8 @@ const server = http.createServer(async (req, res) => {
     serveStatic(req, res, url.pathname);
   });
 });
+
+cliTerminal.attach(server);
 
 const port = Number(zabbix.loadConfig().port) || 8080;
 server.listen(port, '0.0.0.0', () => {
