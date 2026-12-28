@@ -57,6 +57,7 @@ const state = {
   cliTerminalHistoryIndex: -1,
   cliTerminalHistoryDraft: '',
   cliTerminalCompletion: null,
+  cliTerminalPaging: false,
   zparams: {
     tab: 'collection',
     loading: false,
@@ -1754,6 +1755,35 @@ function cliTerminalStatus(text, kind) {
   el.className = `term-status${kind ? ' ' + kind : ''}`;
 }
 
+/** 网络设备分页暂停提示（H3C / 华为 / Raisecom 等常见形态） */
+const CLI_MORE_RE = /-{2,}\s*more\s*-{2,}|more\s*\(\d+%\)|press any key to continue|--\s*more\s*--/i;
+
+function isCliPagingPrompt(text) {
+  return CLI_MORE_RE.test(String(text == null ? '' : text).slice(-160));
+}
+
+function cliTerminalSetPaging(on) {
+  state.cliTerminalPaging = Boolean(on);
+  const bar = $('cliTerminalPagingBar');
+  if (bar) bar.hidden = !state.cliTerminalPaging;
+}
+
+/** 分页暂停时把空格/q 直接透传给设备，不进入命令行输入 */
+function cliTerminalHandleMoreKey(event) {
+  if (!state.cliTerminalPaging) return false;
+  if (event.key === ' ' || event.code === 'Space') {
+    event.preventDefault();
+    sendCliRaw(' ');
+    return true;
+  }
+  if (event.key === 'q' || event.key === 'Q') {
+    event.preventDefault();
+    sendCliRaw('q');
+    return true;
+  }
+  return false;
+}
+
 function cliTerminalAppend(data) {
   const screen = $('cliTerminalScreen');
   if (!screen) return;
@@ -1765,6 +1795,7 @@ function cliTerminalAppend(data) {
   const buf = String(screen.textContent || '') + clean;
   screen.textContent = buf.length > 200000 ? buf.slice(-200000) : buf;
   screen.scrollTop = screen.scrollHeight;
+  cliTerminalSetPaging(isCliPagingPrompt(clean));
 }
 
 /** 断开终端会话（保留弹窗便于重新配置连接参数） */
@@ -1787,6 +1818,7 @@ function closeCliTerminal() {
   state.cliTerminalProtocol = '';
   state.cliTerminalInfo = null;
   cliTerminalResetCompletion();
+  cliTerminalSetPaging(false);
   state.cliTerminalHistoryIndex = -1;
   state.cliTerminalHistoryDraft = '';
   const modal = $('cliTerminalModal');
@@ -2049,6 +2081,7 @@ async function openCliTerminal(hostId) {
   $('cliTerminalTitle').textContent = 'CLI 终端 · 连接中…';
   $('cliTerminalScreen').textContent = '';
   cliWriteInput($('cliTerminalInput'), '');
+  cliTerminalSetPaging(false);
   $('cliTerminalInfo').textContent = '正在读取设备 CLI 登录配置…';
   $('cliTerminalQuick').innerHTML = '';
   cliTerminalStatus('连接中…', 'warn');
@@ -2104,6 +2137,7 @@ function connectCliTerminal(hostId, values) {
   renderCliTerminalQuick();
   $('cliTerminalScreen').textContent = '';
   cliTerminalResetCompletion();
+  cliTerminalSetPaging(false);
   cliTerminalStatus('连接中…', 'warn');
   const disconnectBtn = $('cliTerminalReconnect');
   if (disconnectBtn) disconnectBtn.hidden = false;
@@ -4276,6 +4310,13 @@ function bindEvents() {
   // 点击黑窗口任意空白处直接聚焦内联输入行（有选中文本时放行复制）
   const consoleEl = $('cliTerminalConsole');
   if (consoleEl && consoleEl.addEventListener) {
+    // 分页暂停时用空格继续输出（捕获阶段优先拦截，避免空格进入命令行）
+    consoleEl.addEventListener('keydown', (event) => {
+      if (event.target && event.target.closest && event.target.closest('button')) return;
+      if (!cliTerminalHandleMoreKey(event)) return;
+      if (typeof event.stopPropagation === 'function') event.stopPropagation();
+      if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+    }, true);
     consoleEl.addEventListener('click', (event) => {
       if (event.target && event.target.closest && event.target.closest('button')) return;
       if (event.target === $('cliTerminalInput')) return;
@@ -4283,6 +4324,14 @@ function bindEvents() {
         ? String(window.getSelection() || '') : '';
       if (sel) return;
       cliTerminalFocusInput();
+    });
+  }
+  // 分页提示条上的「空格继续」按钮
+  const pagingBtn = document.querySelector && document.querySelector('[data-term-more]');
+  if (pagingBtn && pagingBtn.addEventListener) {
+    pagingBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      sendCliRaw(' ');
     });
   }
   // 焦点落在输出区时，直接键入字符自动转入内联输入

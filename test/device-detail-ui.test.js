@@ -241,7 +241,7 @@ const sandbox = {
 const ctx = vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(APP, 'utf8'), ctx, { filename: 'app.js' });
 
-const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevices, loadInterfaceChart, formatBps, formatBytes, formatUptime, cliTerminalAppend, cliTerminalStatus, sendCliCommand, sendCliRaw, cliCompletionCandidates, cliCompleteInput, cliHandleTab, cliReadInput, cliWriteInput, cliTerminalPushHistory, cliTerminalHistoryPrev, cliTerminalHistoryNext, cliTerminalHandlePaste, closeCliTerminal, openDeviceModal, enableCliCollect, state })', ctx);
+const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevices, loadInterfaceChart, formatBps, formatBytes, formatUptime, cliTerminalAppend, cliTerminalStatus, sendCliCommand, sendCliRaw, cliCompletionCandidates, cliCompleteInput, cliHandleTab, cliReadInput, cliWriteInput, cliTerminalPushHistory, cliTerminalHistoryPrev, cliTerminalHistoryNext, cliTerminalHandlePaste, isCliPagingPrompt, cliTerminalHandleMoreKey, closeCliTerminal, openDeviceModal, enableCliCollect, state })', ctx);
 
 (async () => {
   console.log('=== 设备列表里的名称是详情入口 ===');
@@ -522,6 +522,31 @@ const api = vm.runInContext('({ openDeviceDetail, renderDeviceDetail, renderDevi
   });
   check('单行粘贴应作为纯文本插入且不解析 HTML', () =>
     singlePrevented === true && api.cliReadInput(pasteInput).includes('<b>display cpu</b>'));
+
+  console.log('\n=== 分页输出：空格继续 ===');
+  check('应识别 H3C / 华为的 ---- More ---- 提示', () => api.isCliPagingPrompt('---- More ----') === true);
+  check('应识别 Raisecom 的 -- More -- 与百分比提示', () =>
+    api.isCliPagingPrompt('-- More --') === true && api.isCliPagingPrompt('-- More --(50%)') === true);
+  check('普通提示符不应判定为分页', () => api.isCliPagingPrompt('<GYDS-CXSYZ-SW1>#') === false);
+  api.cliTerminalAppend('---- More ----');
+  check('出现分页提示时应进入分页状态并显示提示条', () =>
+    api.state.cliTerminalPaging === true && getEl('cliTerminalPagingBar').hidden === false);
+  const moreSent = [];
+  api.state.cliTerminalWs = { readyState: 1, send: (s) => moreSent.push(JSON.parse(s)), close() {} };
+  let morePrevented = false;
+  const moreHandled = api.cliTerminalHandleMoreKey({ key: ' ', preventDefault() { morePrevented = true; } });
+  check('分页时空格应直接透传给设备', () =>
+    moreHandled === true && morePrevented === true && moreSent[0].data === ' ');
+  const qSent = [];
+  api.state.cliTerminalWs = { readyState: 1, send: (s) => qSent.push(JSON.parse(s)), close() {} };
+  check('分页时 q 应透传给设备以结束分页', () =>
+    api.cliTerminalHandleMoreKey({ key: 'q', preventDefault() {} }) === true && qSent[0].data === 'q');
+  api.cliTerminalAppend('<GYDS-CXSYZ-SW1>#');
+  check('分页结束后应恢复普通输入', () =>
+    api.state.cliTerminalPaging === false && getEl('cliTerminalPagingBar').hidden === true &&
+    api.cliTerminalHandleMoreKey({ key: ' ', preventDefault() {} }) === false);
+  has(page, 'id="cliTerminalPagingBar"', '终端应有分页暂停提示条');
+  has(page, 'data-term-more="space"', '分页提示条应提供空格继续按钮');
 
   console.log('\n=== 新增设备：SNMP 优先与 CLI 兜底 ===');
   has(page, 'id="testSnmpBtn"', '新增设备弹窗应有 SNMP 检测按钮');
