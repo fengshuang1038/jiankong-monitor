@@ -285,5 +285,136 @@ check('SSH_OPTS 带老 Comware 需要的算法协商选项', () => {
   includes(cli.SSH_OPTS, 'HostkeyAlgorithms=ssh-rsa');
 });
 
+/* ---------------- CLI 接口采集（Telnet 主项 + 依赖型 LLD + JS 预处理） ---------------- */
+// 真实设备（Raisecom Gazelle S3028i，成县输油站 10808）`show interface` 的节选
+const RAISECOM_SHOW_IF = [
+  'GYDS-CXSYZ-SW1#show interface',
+  '    gigaethernet1/1/5 is UP, administrative status is UP',
+  '    Description is "to_OSN7500-37/1-GSGS&XC" ',
+  '    Hardware is gigaethernet, MAC address is 4CB9.1100.AFA0',
+  '    Switch Port, JUMBOFRAME 10240 bytes ',
+  '    MAU Type is 1000BASE-T, duplex auto(full), speed auto(100M) ',
+  '    Block Vlan: none ',
+  '    Flow-control Rcv/Snd:off/off',
+  '    MDI Admin auto, Oper normal',
+  '    EEE is disabled',
+  '    TPID is 8100',
+  '    Up-start: 1970-01-01,08:00:39.472',
+  '    Up-sustained : 00y09m07d13h41m18s186ms',
+  '    last 300 sec input rate 25846271 bits/sec,2849 packets/sec',
+  '    last 300 sec output rate 6022146 bits/sec,2004 packets/sec',
+  '    input(swc):17957855081 bytes,4398623 unicast,93805162 multicast,49535776 broadcast,0 drop,0 errors',
+  '    input(hwc):25801694488495 bytes,2287250107 unicast,179449598 multicast,174171993 broadcast,0 pause',
+  '               0 drop,0 crcerr,0 undersize,0 oversize,0 fragments,0 jabbers,0 collisions',
+  '    output(swc):0 bytes,0 unicast,0 multicast,0 broadcast,0 drop,0 errors',
+  '    output(hwc):10411930788488 bytes,1558238262 unicast,74493450 multicast,88000771 broadcast,5158 pause',
+  '                0 error,2989564 discard,0 abort,0 deferred,0 collisions,0 nocarrier,0 macerr',
+  '',
+  '    gigaethernet1/1/6 is DOWN, administrative status is UP',
+  '    Hardware is gigaethernet, MAC address is 4CB9.1100.AFA0',
+  '    MAU Type is 1000BASE-T, duplex auto(---), speed auto(---) ',
+  '    last 300 sec input rate 0 bits/sec,0 packets/sec',
+  '    last 300 sec output rate 0 bits/sec,0 packets/sec',
+  '    input(hwc):0 bytes,0 unicast,0 multicast,0 broadcast,0 pause',
+  '               0 drop,0 crcerr,0 undersize,0 oversize,0 fragments,0 jabbers,0 collisions',
+  '    output(hwc):0 bytes,0 unicast,0 multicast,0 broadcast,0 pause',
+  '                0 error,0 discard,0 abort,0 deferred,0 collisions,0 nocarrier,0 macerr',
+  '',
+  '    tengigabitethernet1/1/25 is DOWN, administrative status is UP',
+  '    Hardware is tengigabitethernet, MAC address is 4CB9.1100.AFA0',
+  '    MAU Type is unknown, duplex full(---), speed 10000(---) ',
+  '    last 300 sec input rate 0 bits/sec,0 packets/sec',
+  '    last 300 sec output rate 0 bits/sec,0 packets/sec',
+  '    input(hwc):0 bytes,0 unicast,0 multicast,0 broadcast,0 pause',
+  '               0 drop,0 crcerr,0 undersize,0 oversize,0 fragments,0 jabbers,0 collisions',
+  '    output(hwc):0 bytes,0 unicast,0 multicast,0 broadcast,0 pause',
+  '                0 error,0 discard,0 abort,0 deferred,0 collisions,0 nocarrier,0 macerr',
+  '',
+  '    vlan1 is UP, administrative status is UP',
+  '    Hardware is vlan-interface, MAC address is 4CB9.1100.AFA0',
+  '    MTU 1500 bytes',
+  ''
+].join('\n');
+
+function runJs(js, value) {
+  // eslint-disable-next-line no-new-func
+  return new Function('value', js)(value);
+}
+
+check('接口采集宏齐全（{$CLI.IF.CMD} / {$CLI.IF.DELAY}）', () => {
+  includes(cli.TEMPLATE_MACROS['{$CLI.IF.CMD}'].value, 'show interface');
+  includes(cli.TEMPLATE_MACROS['{$CLI.IF.CMD}'].value, 'terminal page-break disable');
+  eq(cli.TEMPLATE_MACROS['{$CLI.IF.DELAY}'].value, '3m');
+  eq(cli.CLI_IF_MASTER_KEY, 'telnet.run[ifaces,{$CLI.HOST},{$CLI.PORT}]');
+  eq(cli.CLI_IF_LLD_KEY, 'net.if.cli.discovery');
+});
+check('接口原型 9 个，key/name 与 SNMP 模板同构（平台 host-detail 零改动识别）', () => {
+  const keys = cli.CLI_IF_PROTOS.map((p) => p.key);
+  eq(keys.length, 9);
+  const required = [
+    'net.if.in[ifHCInOctets.{#SNMPINDEX}]',
+    'net.if.out[ifHCOutOctets.{#SNMPINDEX}]',
+    'net.if.status[ifOperStatus.{#SNMPINDEX}]',
+    'net.if.speed[ifHighSpeed.{#SNMPINDEX}]',
+    'net.if.duplex[dot3StatsDuplexStatus.{#SNMPINDEX}]',
+    'net.if.in.errors[ifInErrors.{#SNMPINDEX}]',
+    'net.if.out.errors[ifOutErrors.{#SNMPINDEX}]',
+    'net.if.in.discards[ifInDiscards.{#SNMPINDEX}]',
+    'net.if.out.discards[ifOutDiscards.{#SNMPINDEX}]'
+  ];
+  for (const k of required) {
+    if (!keys.includes(k)) throw new Error(`缺原型 ${k}`);
+  }
+  for (const p of cli.CLI_IF_PROTOS) {
+    includes(p.name, 'Interface {#IFNAME}({#IFALIAS}):');
+  }
+});
+check('LLD JavaScript：解析 show interface → 只保留物理口，字段完整', () => {
+  const list = JSON.parse(runJs(cli.cliInterfaceLldJs(), RAISECOM_SHOW_IF));
+  eq(list.length, 3, 'VLAN 接口不应进表');
+  eq(list.map((x) => x['{#IFNAME}']).join(','),
+    'gigaethernet1/1/5,gigaethernet1/1/6,tengigabitethernet1/1/25');
+  eq(list.map((x) => x['{#SNMPINDEX}']).join(','), '1,2,3', '顺序号连续');
+  const up = list[0];
+  eq(up['{#IFALIAS}'], 'to_OSN7500-37/1-GSGS&XC');
+  eq(up['{#IFSTATUS}'], '1');
+  eq(up['{#IFSPEED}'], '100000000');
+  eq(up['{#IFDUPLEX}'], '2');
+  eq(up['{#IFIN}'], '25846271');
+  eq(up['{#IFOUT}'], '6022146');
+  eq(up['{#IFOUTDISC}'], '2989564');
+  const down = list[1];
+  eq(down['{#IFSTATUS}'], '2');
+  eq(down['{#IFSPEED}'], '0', 'down 且协商 --- → 0');
+  eq(down['{#IFDUPLEX}'], '3', 'down 且 --- → 未知，不臆测');
+  eq(down['{#IFALIAS}'], '');
+  const tge = list[2];
+  eq(tge['{#IFSPEED}'], '10000000000', '10000(---) 回落到配置速率 10G');
+  eq(tge['{#IFDUPLEX}'], '3');
+});
+check('接口原型 JavaScript：按 {#IFNAME} 取单字段（值/语义与 SNMP 一致）', () => {
+  const pick = (kind, ifname) => runJs(cli.cliInterfaceProtoJs(kind).replace('{#IFNAME}', ifname), RAISECOM_SHOW_IF);
+  eq(pick('inbps', 'gigaethernet1/1/5'), 25846271);
+  eq(pick('outbps', 'gigaethernet1/1/5'), 6022146);
+  eq(pick('speed', 'gigaethernet1/1/5'), 100000000);
+  eq(pick('duplex', 'gigaethernet1/1/5'), 2);
+  eq(pick('status', 'gigaethernet1/1/5'), 1);
+  eq(pick('outdisc', 'gigaethernet1/1/5'), 2989564);
+  eq(pick('status', 'gigaethernet1/1/6'), 2);
+  eq(pick('duplex', 'gigaethernet1/1/6'), 3);
+  eq(pick('speed', 'tengigabitethernet1/1/25'), 10000000000);
+  eq(pick('status', 'not-exist-if'), 0, '接口不存在返回 0（状态解码为未知）');
+});
+check('接口采集主项定义：Telnet type=14、文本、history 仅 1h', () => {
+  const m = cli.interfaceMasterSpec();
+  eq(m.type, 14);
+  eq(m.value_type, 4);
+  eq(m.key_, 'telnet.run[ifaces,{$CLI.HOST},{$CLI.PORT}]');
+  eq(m.params, '{$CLI.IF.CMD}');
+  eq(m.delay, '{$CLI.IF.DELAY}');
+  eq(m.history, '1h');
+  eq(m.trends, '0');
+});
+
 console.log(`\n通过 ${pass} 项，失败 ${fail} 项`);
 if (fail) process.exit(1);
