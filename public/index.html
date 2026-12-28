@@ -33,17 +33,17 @@
         <div class="brand-text"><strong>简控</strong><span>Zabbix 前端优化与简化层</span></div>
       </div>
       <button class="sidebar-toggle" id="sidebarToggle" type="button" title="收起左侧页签栏" aria-label="收起左侧页签栏" aria-expanded="true">
-        <svg><use href="#i-panel-left"/></svg><span class="sidebar-toggle-text">收起</span>
+        <span class="sidebar-toggle-icon"><svg><use href="#i-panel-left"/></svg></span><span class="sidebar-toggle-text">收起</span>
       </button>
       <nav class="nav">
-        <button class="nav-item active" data-view="overview" title="总览"><svg><use href="#i-dashboard"/></svg><span class="nav-text">总览</span></button>
-        <button class="nav-item" data-view="devices" title="设备"><svg><use href="#i-device"/></svg><span class="nav-text">设备</span></button>
-        <button class="nav-item" data-view="templates" title="模板"><svg><use href="#i-template"/></svg><span class="nav-text">模板</span></button>
-        <button class="nav-item" data-view="alerts" title="告警"><svg><use href="#i-alert"/></svg><span class="nav-text">告警</span><span class="nav-badge" id="navAlertCount">0</span></button>
-        <button class="nav-item" data-view="settings" title="设置"><svg><use href="#i-setting"/></svg><span class="nav-text">设置</span></button>
+        <button class="nav-item active" data-view="overview" title="总览"><span class="nav-icon"><svg><use href="#i-dashboard"/></svg></span><span class="nav-text">总览</span></button>
+        <button class="nav-item" data-view="devices" title="设备"><span class="nav-icon"><svg><use href="#i-device"/></svg></span><span class="nav-text">设备</span></button>
+        <button class="nav-item" data-view="templates" title="模板"><span class="nav-icon"><svg><use href="#i-template"/></svg></span><span class="nav-text">模板</span></button>
+        <button class="nav-item" data-view="alerts" title="告警"><span class="nav-icon"><svg><use href="#i-alert"/></svg></span><span class="nav-text">告警</span><span class="nav-badge" id="navAlertCount">0</span></button>
+        <button class="nav-item" data-view="settings" title="设置"><span class="nav-icon"><svg><use href="#i-setting"/></svg></span><span class="nav-text">设置</span></button>
       </nav>
       <div class="sidebar-foot">
-        <div class="side-line"><span class="dot" id="sideDot"></span><span id="sideMode">连接中</span></div>
+        <div class="side-line"><span class="dot" id="sideDot"></span><span class="side-mode" id="sideMode">连接中</span></div>
         <div class="side-sub" id="sideVersion">—</div>
       </div>
     </aside>

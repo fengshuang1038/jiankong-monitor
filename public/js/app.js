@@ -424,10 +424,6 @@ function toggleSidebar(collapsed) {
     btn.setAttribute('aria-expanded', next ? 'false' : 'true');
     btn.setAttribute('aria-label', next ? '展开左侧页签栏' : '收起左侧页签栏');
     btn.title = next ? '展开左侧页签栏' : '收起左侧页签栏';
-    const icon = btn.querySelector('svg');
-    if (icon) icon.style.transform = next ? 'rotate(180deg)' : '';
-    const text = btn.querySelector('.sidebar-toggle-text');
-    if (text) text.textContent = next ? '展开' : '收起';
   }
   try { localStorage.setItem('jiankong-sidebar-collapsed', next ? '1' : '0'); } catch (_) {}
 }

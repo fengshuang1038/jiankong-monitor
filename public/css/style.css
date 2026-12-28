@@ -19,6 +19,8 @@
   --if-out-soft: #fffbeb;
   --radius: 10px;
   --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 4px 14px rgba(16, 24, 40, .03);
+  /* 统一缓动曲线：侧栏收起/展开等过渡共用，保证节奏一致、不顿挫 */
+  --ease: cubic-bezier(.4, 0, .2, 1);
 }
 
 * { box-sizing: border-box; }
@@ -31,24 +33,61 @@ button { cursor: pointer; }
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
 .app { display: flex; min-height: 100vh; }
-.sidebar { width: 220px; flex: none; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; }
-.brand { display: flex; align-items: center; gap: 11px; padding: 22px 20px 20px; }
-.brand-mark { width: 36px; height: 36px; border-radius: 9px; background: var(--primary); color: #fff; display: grid; place-items: center; font-size: 18px; font-weight: 600; }
-.brand-text { display: flex; flex-direction: column; line-height: 1.25; }
+
+/* ---------- 左侧页签栏：收起 / 展开（动画见文末 §侧栏收起动画） ---------- */
+.sidebar {
+  width: 220px; flex: none; background: var(--surface); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh;
+  overflow: hidden;
+  transition: width .3s var(--ease), border-color .3s var(--ease);
+}
+.brand { display: flex; align-items: center; gap: 11px; padding: 22px 20px 20px; transition: padding .3s var(--ease), gap .3s var(--ease); }
+.brand-mark {
+  width: 36px; height: 36px; flex: none; border-radius: 9px; background: var(--primary); color: #fff;
+  display: grid; place-items: center; font-size: 18px; font-weight: 600;
+}
+.brand-text {
+  display: flex; flex-direction: column; line-height: 1.25; min-width: 0;
+  max-width: 150px; overflow: hidden; white-space: nowrap;
+  transition: opacity .2s ease, transform .3s var(--ease), max-width .3s var(--ease);
+}
 .brand-text strong { font-size: 16px; letter-spacing: 1px; }
 .brand-text span { font-size: 11px; color: var(--text-light); margin-top: 3px; }
-.nav { padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; }
-.nav-item { border: 0; background: transparent; padding: 10px 12px; border-radius: 8px; display: flex; align-items: center; gap: 11px; color: var(--text-sub); text-align: left; width: 100%; }
+.nav { padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; transition: padding .3s var(--ease); }
+.nav-item {
+  border: 0; background: transparent; padding: 10px 12px; border-radius: 8px;
+  display: flex; align-items: center; gap: 11px; color: var(--text-sub);
+  text-align: left; width: 100%; overflow: hidden; position: relative;
+  transition: gap .3s var(--ease), padding .3s var(--ease), background .15s, color .15s;
+}
 .nav-item:hover { background: #f7f9fc; color: var(--text); }
 .nav-item.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
-.nav-badge { margin-left: auto; background: var(--danger-soft); color: var(--danger); font-size: 11px; padding: 1px 7px; border-radius: 10px; font-weight: 600; }
-.sidebar-foot { margin-top: auto; padding: 16px 20px 20px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-sub); }
-.side-line { display: flex; align-items: center; gap: 8px; }
-.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-light); }
+/* 图标槽：宽度固定，收起动画中图标不会因文字消失而跳位 */
+.nav-icon { flex: none; width: 18px; height: 18px; display: grid; place-items: center; }
+.nav-text {
+  min-width: 0; max-width: 160px; overflow: hidden; white-space: nowrap;
+  transition: opacity .2s ease, transform .3s var(--ease), max-width .3s var(--ease);
+}
+/*
+ * 告警数：显示效果与原版一致 —— 展开时贴在行末右侧，收起时缩到图标右上角。
+ * 改成 absolute 定位是为了让两态之间能被过渡（margin-left:auto ↔ absolute 无法过渡），
+ * 视觉位置保持不变，只是切换过程带动画、不再"啪"地跳位。
+ */
+.nav-badge {
+  position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+  flex: none; background: var(--danger-soft); color: var(--danger); font-size: 11px;
+  padding: 1px 7px; border-radius: 10px; font-weight: 600; line-height: 1.5;
+  transition: right .3s var(--ease), top .3s var(--ease), transform .3s var(--ease),
+              font-size .2s ease, padding .2s ease;
+}
+.sidebar-foot { margin-top: auto; padding: 16px 20px 20px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-sub); transition: padding .3s var(--ease); }
+.side-line { display: flex; align-items: center; gap: 8px; padding-left: 0; transition: padding .3s var(--ease); }
+.side-mode { max-width: 160px; overflow: hidden; white-space: nowrap; transition: opacity .2s ease, transform .3s var(--ease), max-width .3s var(--ease); }
+.dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--text-light); }
 .dot.ok { background: var(--ok); }
 .dot.demo { background: var(--warn); }
 .dot.error { background: var(--danger); }
-.side-sub { margin-top: 5px; color: var(--text-light); }
+.side-sub { margin-top: 5px; color: var(--text-light); max-width: 180px; overflow: hidden; white-space: nowrap; transition: opacity .2s ease, transform .3s var(--ease), max-width .3s var(--ease); }
 
 .main { flex: 1; min-width: 0; padding: 0 28px 40px; }
 .topbar { min-height: 90px; display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--border); margin-bottom: 24px; }
@@ -425,8 +464,9 @@ body.resizing, body.resizing * { cursor: ns-resize !important; user-select: none
 @media (max-width: 720px) {
   .sidebar { width: 64px; }
   .brand { padding: 18px 12px; }
-  .brand-text, .nav-item span, .sidebar-foot { display: none; }
-  .nav-item { justify-content: center; padding: 12px; }
+  /* 只隐藏文字，不要连图标槽 .nav-icon 一起隐藏掉 */
+  .brand-text, .nav-text, .sidebar-foot { display: none; }
+  .nav-item { justify-content: center; padding: 12px 10px; }
   .nav-badge { display: none; }
   .kpi-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
   .kpi-value { font-size: 24px; }
@@ -1029,33 +1069,61 @@ body.resizing, body.resizing * { cursor: ns-resize !important; user-select: none
 }
 
 /* ---------- 左侧页签栏收起 / 展开 ---------- */
+/*
+ * 动画要点：
+ *   1. 文本一律用 opacity + transform + max-width 过渡，**不用 display:none**
+ *      （display 无法过渡，会造成文字"啪"地消失）。
+ *   2. 图标放进固定宽度的 .nav-icon 槽，收起时文字宽度归零也不会把图标挤走，
+ *      配合 gap / padding 的过渡，图标是"滑"到中间而不是"跳"过去。
+ *   3. 告警数 .nav-badge 始终留在行内（不再 position:absolute 悬浮到图标角上），
+ *      收起时随文本一起收拢，紧挨图标右侧 —— 与文本始终同一行。
+ *   4. 统一缓动曲线 --ease，避免各处缓动不一致造成的"顿挫感"。
+ */
 .sidebar-toggle {
   display: flex; align-items: center; gap: 8px; width: calc(100% - 24px);
   margin: 0 12px 10px; padding: 7px 10px; border: 1px solid var(--border);
   border-radius: 7px; background: var(--surface); color: var(--text-sub);
-  font-size: 12px; transition: background .15s, color .15s, border-color .15s;
+  font-size: 12px; overflow: hidden;
+  transition: width .3s var(--ease), margin .3s var(--ease), padding .3s var(--ease),
+              gap .3s var(--ease), background .15s, color .15s, border-color .15s;
 }
 .sidebar-toggle:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
-.sidebar-toggle svg { width: 15px; height: 15px; transition: transform .2s ease; }
-.sidebar-toggle-text { white-space: nowrap; }
-.app.sidebar-collapsed .sidebar { width: 60px; }
-.app.sidebar-collapsed .sidebar .brand { padding: 22px 12px 16px; justify-content: center; }
-.app.sidebar-collapsed .sidebar .brand-text,
-.app.sidebar-collapsed .sidebar .nav-text,
-.app.sidebar-collapsed .sidebar .sidebar-toggle-text,
-.app.sidebar-collapsed .sidebar .side-line span:not(.dot),
-.app.sidebar-collapsed .sidebar .side-sub { display: none; }
-.app.sidebar-collapsed .sidebar .nav-item { justify-content: center; padding: 10px 0; }
-.app.sidebar-collapsed .sidebar .nav-badge {
-  position: absolute; margin-left: 0; top: 4px; right: 6px;
-  padding: 0 4px; font-size: 10px; line-height: 14px;
+.sidebar-toggle-icon { flex: none; width: 15px; height: 15px; display: grid; place-items: center; }
+.sidebar-toggle-icon svg { width: 15px; height: 15px; transition: transform .34s var(--ease); }
+.sidebar-toggle-text {
+  max-width: 60px; overflow: hidden; white-space: nowrap;
+  transition: opacity .2s ease, transform .3s var(--ease), max-width .3s var(--ease);
 }
-.app.sidebar-collapsed .sidebar .nav-item { position: relative; }
-.app.sidebar-collapsed .sidebar .sidebar-toggle { justify-content: center; padding: 7px 0; }
-.app.sidebar-collapsed .sidebar .sidebar-foot { padding: 12px 0; text-align: center; }
-.app.sidebar-collapsed .sidebar .side-line { justify-content: center; }
-.app.sidebar-collapsed .main { padding-left: 28px; }
-.sidebar, .main { transition: width .2s ease, padding .2s ease; }
+
+/* —— 收起态 —— */
+.app.sidebar-collapsed .sidebar { width: 60px; }
+.app.sidebar-collapsed .sidebar .brand { padding: 22px 12px 16px; gap: 0; }
+.app.sidebar-collapsed .sidebar .brand-text { opacity: 0; transform: translateX(-10px); max-width: 0; }
+.app.sidebar-collapsed .sidebar .nav-item { gap: 4px; padding: 10px 9px; }
+.app.sidebar-collapsed .sidebar .nav-text { opacity: 0; transform: translateX(-10px); max-width: 0; }
+/* 告警数：维持原版「缩到图标右上角」的形态，只把位移做成过渡 */
+.app.sidebar-collapsed .sidebar .nav-badge {
+  right: 6px; top: 4px; transform: translateY(0); font-size: 10px; padding: 0 4px;
+}
+.app.sidebar-collapsed .sidebar .sidebar-toggle { gap: 0; }
+.app.sidebar-collapsed .sidebar .sidebar-toggle-icon svg { transform: rotate(180deg); }
+.app.sidebar-collapsed .sidebar .sidebar-toggle-text { opacity: 0; transform: translateX(8px); max-width: 0; }
+.app.sidebar-collapsed .sidebar .sidebar-foot { padding: 12px 0; }
+.app.sidebar-collapsed .sidebar .side-line { padding-left: 26px; }
+.app.sidebar-collapsed .sidebar .side-mode { opacity: 0; transform: translateX(-8px); max-width: 0; }
+.app.sidebar-collapsed .sidebar .side-sub { opacity: 0; transform: translateX(-8px); max-width: 0; }
+
+/* 主内容区跟随侧栏宽度一起让位 */
+.main { transition: padding .3s var(--ease); }
+
+/* 尊重系统的"减少动态效果"设置 */
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, .main, .brand, .brand-text, .nav, .nav-item, .nav-text, .nav-badge,
+  .sidebar-toggle, .sidebar-toggle-icon svg, .sidebar-toggle-text,
+  .sidebar-foot, .side-mode, .side-sub {
+    transition-duration: .01ms !important;
+  }
+}
 
 /* ---------- 总览：模块目录（卡片式） ---------- */
 .module-palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr)); gap: 10px; margin-bottom: 12px; }

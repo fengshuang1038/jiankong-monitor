@@ -229,6 +229,45 @@ check('样式包含侧栏收起、模块目录与对比表样式', () => {
     && css.includes('.metric-chip');
 });
 
+console.log('\n=== 侧栏收起动画 ===');
+
+check('侧栏收起不用 display:none（否则无法过渡）', () => {
+  // 收起态里凡是用 display:none 隐藏的文本都会"啪"地消失，动画不连贯
+  // 只检查 .app.sidebar-collapsed 开头的规则块（窄屏媒体查询是另一回事）
+  const collapsedRules = css.match(/\.app\.sidebar-collapsed[^{]*\{[^}]*\}/g) || [];
+  return collapsedRules.length > 0 && !collapsedRules.some((r) => r.includes('display: none'));
+});
+check('收起态文本走 opacity + transform + max-width 过渡', () => {
+  return /\.nav-text \{[^}]*transition:[^}]*opacity[^}]*transform[^}]*max-width/s.test(css)
+    && /\.nav-text \{[^}]*max-width/s.test(css);
+});
+check('图标有固定宽度的槽位，收起时不会被文字挤走', () => {
+  return html.includes('class="nav-icon"') && css.includes('.nav-icon {')
+    && /\.nav-icon \{[^}]*width: 18px/s.test(css);
+});
+check('图标位置用 padding / gap 过渡，不靠 justify-content（不可过渡）', () => {
+  return /\.nav-item \{[^}]*transition:[^}]*gap[^}]*padding/s.test(css)
+    && !/\.app\.sidebar-collapsed \.sidebar \.nav-item \{[^}]*justify-content/s.test(css);
+});
+check('告警数保持原有显示效果：展开贴行末、收起到图标右上角', () => {
+  return /\.nav-badge \{[^}]*position: absolute/s.test(css)
+    && /\.nav-badge \{[^}]*right: 12px/s.test(css)
+    && css.includes('.app.sidebar-collapsed .sidebar .nav-badge')
+    && css.includes('right: 6px; top: 4px;');
+});
+check('告警数的位移也有过渡，不会瞬跳', () => {
+  return /\.nav-badge \{[^}]*transition:[^}]*right[^}]*top[^}]*transform/s.test(css);
+});
+check('统一缓动曲线变量存在', () => {
+  return css.includes('--ease: cubic-bezier(.4, 0, .2, 1)');
+});
+check('收起按钮图标用 CSS 旋转（过渡连续），不靠 JS 改内联样式', () => {
+  return css.includes('.sidebar-toggle-icon svg') && css.includes('rotate(180deg)');
+});
+check('尊重系统「减少动态效果」设置', () => {
+  return css.includes('prefers-reduced-motion');
+});
+
 console.log('=== 加载 app.js ===');
 vm.runInContext(src, ctx, { filename: 'app.js' });
 console.log('  ✓ 模块加载无异常');
