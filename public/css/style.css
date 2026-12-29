@@ -398,9 +398,17 @@ body.chip-sorting, body.chip-sorting * { cursor: grabbing !important; user-selec
    关掉弹窗还要再滚回去。这里用 overscroll-behavior 截断滚动链 + JS 拦截
    wheel/touchmove/键盘，布局与滚动位置完全不受影响。 */
 body.modal-open { overscroll-behavior: none; }
-/* 弹窗内的所有滚动容器都截断滚动链：滚到边界后不再把事件传给祖先 */
-.modal-overlay, .modal-overlay * { overscroll-behavior: contain; }
-.modal { background: var(--surface); border-radius: 12px; width: min(760px, 100%); max-height: 90vh; overflow: auto; box-shadow: 0 20px 60px rgba(15, 23, 40, .18); overscroll-behavior: contain; }
+/* 弹窗内的滚动链处理：
+   坑：之前写成 `.modal-overlay * { overscroll-behavior: contain }`，
+   把内层容器（如接口表格 .detail-table-wrap，纵向 overflow 被计算成 auto）
+   也锁死了，浏览器认为滚动链到它为止，弹窗主体收不到滚轮事件，
+   表现为「滑到某个区块后就滚不动了」。
+   正确做法：contain 只能加在**最外层**滚动容器上，且父子不能同时设置
+   （父级先截断，子级就收不到事件）。
+   - 普通弹窗：.modal 自己滚（overflow:auto），.modal-body 不滚
+   - 设备详情弹窗：.modal 是 overflow:hidden 的壳，.modal-body 才滚 */
+.modal, .modal > .modal-body { overscroll-behavior: contain; }
+.modal { background: var(--surface); border-radius: 12px; width: min(760px, 100%); max-height: 90vh; overflow: auto; box-shadow: 0 20px 60px rgba(15, 23, 40, .18); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 22px; border-bottom: 1px solid var(--border); }
 .modal-head h2 { margin: 0; font-size: 16px; }
 .modal-close { border: 0; background: transparent; font-size: 24px; line-height: 1; color: var(--text-light); }

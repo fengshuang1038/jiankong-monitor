@@ -323,6 +323,27 @@ const context = vm.createContext(sandbox);
     return css.includes('.modal-overlay') && css.includes('overscroll-behavior: contain');
   });
 
+  check('回归：不得用 .modal-overlay * 给所有后代加 contain', () => {
+    // 内层滚动容器（如接口表格 .detail-table-wrap）也加 contain 会截断滚动链，
+    // 表现为「弹窗滑到某个区块后就滚不动了」。只能加在顶层滚动容器上。
+    // 注意要先剥掉注释，注释里提到这个选择器是正常的。
+    const noComment = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    const offender = noComment.split('}').find((r) => /\.modal-overlay\s+\*/.test(r));
+    return !offender;
+  });
+
+  check('contain 只加在顶层滚动容器（.modal / .modal-body）', () => {
+    return /\.modal,\s*\.modal\s*>\s*\.modal-body\s*\{[^}]*overscroll-behavior:\s*contain/.test(css);
+  });
+
+  check('接口表格容器未被 contain 覆盖', () => {
+    const noComment = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    const idx = noComment.indexOf('.detail-table-wrap {');
+    if (idx < 0) return false;
+    const block = noComment.slice(idx, noComment.indexOf('}', idx));
+    return !block.includes('overscroll-behavior');
+  });
+
   check('页面存在遮罩弹窗容器', () => {
     return (html.match(/class="modal-overlay"/g) || []).length >= 8;
   });
