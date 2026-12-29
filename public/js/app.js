@@ -4761,6 +4761,12 @@ function bindEvents() {
       card,
       startX: event.clientX,
       startY: event.clientY,
+      // 记录起始滚动量：拖动中滚轮滚动页面时，卡片相对视口的位置会变，
+      // 位移必须把滚动差补回来，否则卡片会偏离鼠标
+      startScrollX: window.scrollX || 0,
+      startScrollY: window.scrollY || 0,
+      lastX: event.clientX,
+      lastY: event.clientY,
       width: rect.width,
       moved: false,
       overId: null
@@ -4768,15 +4774,27 @@ function bindEvents() {
     card.classList.add('dragging');
     document.body.classList.add('dash-dragging');
   });
+  /** 按当前鼠标位置 + 当前滚动量重算拖动中的位移（pointermove 与 scroll 都调用） */
+  const applyDragTransform = () => {
+    if (!dragState) return;
+    const dx = dragState.lastX - dragState.startX + ((window.scrollX || 0) - dragState.startScrollX);
+    const dy = dragState.lastY - dragState.startY + ((window.scrollY || 0) - dragState.startScrollY);
+    dragState.card.style.transform = `translate(${dx}px, ${dy}px)`;
+    dragState.card.style.zIndex = '30';
+  };
+  window.addEventListener('scroll', () => {
+    if (dragState && dragState.moved) applyDragTransform();
+  }, { passive: true });
   window.addEventListener('pointermove', (event) => {
     if (!dragState) return;
-    const dx = event.clientX - dragState.startX;
-    const dy = event.clientY - dragState.startY;
+    dragState.lastX = event.clientX;
+    dragState.lastY = event.clientY;
+    const dx = event.clientX - dragState.startX + ((window.scrollX || 0) - dragState.startScrollX);
+    const dy = event.clientY - dragState.startY + ((window.scrollY || 0) - dragState.startScrollY);
     if (!dragState.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
     dragState.moved = true;
+    applyDragTransform();
     const card = dragState.card;
-    card.style.transform = `translate(${dx}px, ${dy}px)`;
-    card.style.zIndex = '30';
     // 命中检测：鼠标落在哪张卡片上，就插入到它之前
     let target = null;
     dashGrid.querySelectorAll('.dash-module').forEach((el) => {
@@ -4823,6 +4841,11 @@ function bindEvents() {
       id: m.id,
       startX: event.clientX,
       startY: event.clientY,
+      // 同样记录起始滚动量，滚动页面时尺寸仍跟手
+      startScrollX: window.scrollX || 0,
+      startScrollY: window.scrollY || 0,
+      lastX: event.clientX,
+      lastY: event.clientY,
       startSpan: moduleSpan(m),
       startHeight: moduleHeight(m) || card.getBoundingClientRect().height,
       colWidth: Math.max(40, colWidth),
@@ -4831,10 +4854,11 @@ function bindEvents() {
     };
     document.body.classList.add('resizing');
   });
-  window.addEventListener('pointermove', (event) => {
+  /** 按当前鼠标位置 + 滚动量重算尺寸（pointermove 与 scroll 都调用） */
+  const applyResize = () => {
     if (!resizeState) return;
-    const dx = event.clientX - resizeState.startX;
-    const dy = event.clientY - resizeState.startY;
+    const dx = resizeState.lastX - resizeState.startX + ((window.scrollX || 0) - resizeState.startScrollX);
+    const dy = resizeState.lastY - resizeState.startY + ((window.scrollY || 0) - resizeState.startScrollY);
     const span = Math.max(3, Math.min(12, Math.round(resizeState.startSpan + dx / (resizeState.colWidth + 16))));
     const height = Math.max(120, Math.min(1600, Math.round(resizeState.startHeight + dy)));
     const m = state.modules.find((x) => x.id === resizeState.id);
@@ -4852,6 +4876,15 @@ function bindEvents() {
     if (spanInput) spanInput.value = span;
     const heightInput = dashGrid.querySelector(`[data-height="${m.id}"]`);
     if (heightInput) heightInput.value = height;
+  };
+  window.addEventListener('scroll', () => {
+    if (resizeState) applyResize();
+  }, { passive: true });
+  window.addEventListener('pointermove', (event) => {
+    if (!resizeState) return;
+    resizeState.lastX = event.clientX;
+    resizeState.lastY = event.clientY;
+    applyResize();
   });
   window.addEventListener('pointerup', () => {
     if (!resizeState) return;
@@ -5261,10 +5294,14 @@ function bindEvents() {
     const chip = event.target.closest('.chip');
     if (!chip || chip.classList.contains('chip-fixed')) return;
     if (event.button !== 0) return;
+    const rect = chip.getBoundingClientRect();
     chipDrag = {
       chip,
       startX: event.clientX,
       startY: event.clientY,
+      // 抓取点在标签内的偏移：拖拽时标签要「粘」在鼠标的这个相对位置上
+      grabX: event.clientX - rect.left,
+      grabY: event.clientY - rect.top,
       moved: false,
       placeholderIndex: Array.prototype.indexOf.call(chipsBox.children, chip)
     };
@@ -5281,9 +5318,7 @@ function bindEvents() {
       document.body.classList.add('chip-sorting');
     }
     const chip = chipDrag.chip;
-    chip.style.transform = `translate(${dx}px, ${dy}px)`;
-    chip.style.zIndex = '30';
-    // 命中检测：光标落在哪个标签上，就插到它前面
+    // 1) 先命中检测 + 重排（insertBefore 会改变标签在 flex 里的布局位置）
     const chips = Array.prototype.slice.call(chipsBox.querySelectorAll('.chip:not(.chip-dragging)'));
     let target = null;
     let before = true;
@@ -5299,6 +5334,13 @@ function bindEvents() {
       if (before) chipsBox.insertBefore(chip, target);
       else chipsBox.insertBefore(chip, target.nextSibling);
     }
+    // 2) 再按「当前布局位置」重算位移。
+    //    不能沿用相对起点的固定 dx/dy —— insertBefore 后布局基准变了，
+    //    旧偏移会叠加在新基准上，越拖越偏。
+    chip.style.transform = '';
+    const base = chip.getBoundingClientRect();
+    chip.style.transform = `translate(${event.clientX - chipDrag.grabX - base.left}px, ${event.clientY - chipDrag.grabY - base.top}px)`;
+    chip.style.zIndex = '30';
   });
   window.addEventListener('pointerup', () => {
     if (!chipDrag) return;

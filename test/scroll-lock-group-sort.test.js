@@ -433,6 +433,59 @@ const context = vm.createContext(sandbox);
     return run('state.groupOrder').length === 2 && !run('state.groupOrder').includes('乙组');
   });
 
+  console.log('\n--- 拖拽偏移修复（滚动补偿 + 布局基准重算） ---');
+
+  const chipSlice = (() => {
+    const start = src.indexOf('let chipDrag = null;');
+    return start < 0 ? '' : src.slice(start, start + 2600);
+  })();
+
+  check('模块拖拽记录起始滚动量 startScrollX/startScrollY', () => {
+    return src.includes('startScrollX: window.scrollX || 0')
+      && src.includes('startScrollY: window.scrollY || 0');
+  });
+
+  check('模块拖拽位移补偿滚动差（dx/dy 含 scroll 差）', () => {
+    return src.includes('const dx = dragState.lastX - dragState.startX + ((window.scrollX || 0) - dragState.startScrollX)')
+      && src.includes('const dy = dragState.lastY - dragState.startY + ((window.scrollY || 0) - dragState.startScrollY)');
+  });
+
+  check('模块拖拽抽出 applyDragTransform 且 scroll 事件也调用', () => {
+    const iFn = src.indexOf('const applyDragTransform');
+    const fn = src.slice(iFn, src.indexOf('window.addEventListener', iFn));
+    return fn.includes('translate(${dx}px, ${dy}px)')
+      && src.includes('if (dragState && dragState.moved) applyDragTransform();');
+  });
+
+  check('模块尺寸调整同样补偿滚动差', () => {
+    return src.includes('const dx = resizeState.lastX - resizeState.startX + ((window.scrollX || 0) - resizeState.startScrollX)')
+      && src.includes('const dy = resizeState.lastY - resizeState.startY + ((window.scrollY || 0) - resizeState.startScrollY)')
+      && src.includes('if (resizeState) applyResize();');
+  });
+
+  check('分组标签拖拽记录抓取点偏移 grabX/grabY', () => {
+    return chipSlice.includes('grabX: event.clientX - rect.left')
+      && chipSlice.includes('grabY: event.clientY - rect.top');
+  });
+
+  check('分组标签拖拽按当前布局位置重算位移（不再用相对起点的固定 dx/dy）', () => {
+    return chipSlice.includes("chip.style.transform = ''")
+      && chipSlice.includes('translate(${event.clientX - chipDrag.grabX - base.left}px, ${event.clientY - chipDrag.grabY - base.top}px)')
+      && !chipSlice.includes('translate(${dx}px, ${dy}px)');
+  });
+
+  check('分组标签拖拽先重排再量基准位置（insertBefore 在 getBoundingClientRect 之前）', () => {
+    const iInsert = chipSlice.indexOf('chipsBox.insertBefore(chip, target)');
+    const iBase = chipSlice.indexOf('const base = chip.getBoundingClientRect()');
+    return iInsert > 0 && iBase > iInsert;
+  });
+
+  check('样式：拖拽/调整尺寸态未锁定页面滚动（无 overflow: hidden）', () => {
+    const bare = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = bare.match(/body\.(dash-dragging|resizing|chip-sorting)[^{]*\{[^}]*\}/g) || [];
+    return rules.length >= 3 && rules.every((r) => !r.includes('overflow: hidden') && !r.includes('overflow:hidden'));
+  });
+
   console.log(`\n结果：通过 ${pass} 项，失败 ${fail} 项`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('测试异常:', e.message, e.stack); process.exit(1); });
