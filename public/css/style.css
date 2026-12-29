@@ -1139,13 +1139,12 @@ body.modal-open { overscroll-behavior: none; }
 /* 主内容区跟随侧栏宽度一起让位 */
 .main { transition: padding .3s var(--ease); }
 
-/* 尊重系统的"减少动态效果"设置 */
+/* 尊重系统的"减少动态效果"设置：只去掉文字的横向滑入/滑出，保留宽度与透明度过渡。
+ * ⚠️ 不要把 transition-duration 压成 0.01ms —— Windows 关闭"显示动画"、远程桌面会话，
+ *    以及 Firefox 的 ui.prefersReducedMotion 都会命中 reduce，侧栏收起会变成"瞬跳"，
+ *    看起来就是动画失效（10.0.0.111 上 Firefox 反馈过，见排坑说明 §4.16）。 */
 @media (prefers-reduced-motion: reduce) {
-  .sidebar, .main, .brand, .brand-text, .nav, .nav-item, .nav-text, .nav-badge,
-  .sidebar-toggle, .sidebar-toggle-icon svg, .sidebar-toggle-text,
-  .sidebar-foot, .side-mode, .side-sub {
-    transition-duration: .01ms !important;
-  }
+  .brand-text, .nav-text, .sidebar-toggle-text, .side-mode, .side-sub { transform: none !important; }
 }
 
 /* ---------- 总览：模块目录（卡片式） ---------- */

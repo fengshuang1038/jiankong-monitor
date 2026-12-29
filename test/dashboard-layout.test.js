@@ -267,6 +267,13 @@ check('收起按钮图标用 CSS 旋转（过渡连续），不靠 JS 改内联�
 check('尊重系统「减少动态效果」设置', () => {
   return css.includes('prefers-reduced-motion');
 });
+check('减少动态效果下不把侧栏过渡压成 0.01ms（否则 Firefox 会变成瞬跳）', () => {
+  const start = css.indexOf('@media (prefers-reduced-motion: reduce)');
+  const block = css.slice(start, css.indexOf('}', start) + 1);
+  return !block.includes('transition-duration')
+    && !block.includes('.01ms')
+    && block.includes('transform: none');
+});
 
 console.log('=== 加载 app.js ===');
 vm.runInContext(src, ctx, { filename: 'app.js' });
