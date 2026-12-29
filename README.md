@@ -29,10 +29,12 @@
 
 
 - **总览**：设备总数、在线率、活跃告警、严重告警，设备类型与告警级别分布，最近告警。点击 KPI 卡片或分布条可直接跳转到设备 / 告警页，并自动带上对应筛选条件（如「在线设备」「严重及以上」「网络设备」）。
-- **自定义布局**：总览页点「自定义布局」进入编辑模式，可添加时钟、指定设备状态、指定设备告警、指定监控项数值等模块；**按住模块标题栏的 `⋮⋮` 手柄拖动**即可调整位置（悬停目标高亮），设置模块大小（小 / 中 / 大），配置设备与监控项。布局保存在浏览器本地；**「撤销上一步」可逐步回退所有调整**（最多 30 步），也可恢复默认布局且仍可撤销。
+- **自定义布局**：总览页点「自定义布局」进入编辑模式，可添加时钟、指定设备状态、指定设备告警、指定监控项数值等模块；**按住模块标题栏的 `⋮⋮` 手柄拖动**即可调整位置（悬停目标高亮，拖动中滚动页面模块仍跟手），也可从调色板添加 / 移除模块、配置设备与监控项。布局保存在浏览器本地；**「撤销上一步」可逐步回退所有调整**（最多 30 步），也可恢复默认布局且仍可撤销。
+  - **模块宽高可调**：编辑模式下拖动卡片**右下角 `⤡` 手柄**，横拖改列数（3–12 列）、竖拖改高度（120–1600px）；也可在模块配置里直接输入。尺寸变更与其他布局操作一样可撤销。
   - **主机监控模块**：调色板新增「＋ 主机监控」，可绑定**指定一台设备**，持续展示它的 **CPU 使用率 / 内存使用率 / 硬盘使用率 / 进程数**四项资源指标（含数据来源与更新时间）。添加后在模块标题栏选设备即可。对**带外（IPMI）采集**的设备，模块会自动改用**硬件传感器面板**（温度、功耗、电源/内存/磁盘在位状态）并注明「带外采集看不到操作系统」。
-  - **最近告警框可自定义大小**：编辑模式下拖动卡片**右下角 `↕` 手柄**调整高度（200–1200px），或在模块配置里选择**显示条数**（5 / 10 / 20 / 50 / 100）、直接输入高度；超出部分在框内滚动，宽度仍由「大小」下拉控制。尺寸变更与其他布局操作一样可撤销。
+  - **最近告警框可自定义大小**：编辑模式下拖动卡片**右下角 `⤡` 手柄**调整宽高，或在模块配置里选择**显示条数**（5 / 10 / 20 / 50 / 100）、直接输入列数与高度；超出部分在框内滚动。尺寸变更与其他布局操作一样可撤销。
 - **界面主题**：顶栏「主题」或设置页「界面主题」中选择关键色（科技蓝、翡翠绿、典雅紫、活力橙、稳重红、深空灰），即时生效并本地保存。
+- **侧边栏可收起**：顶栏左侧按钮把侧边栏收起为 60px 图标栏（图标 / 文本 / 告警数连续过渡，不跳变），展开 / 收起状态记在浏览器本地；窄屏下自动只显示图标。
 - **设备**：按类型 / 状态 / 名称 / IP 筛选，展示采集方式、所属分组与告警数量。支持表格多选后**批量删除设备**（二次确认）。
   - **资源使用率列**：每台设备直接展示 **CPU 使用率 / 内存使用率 / 硬盘使用率 / 进程数**，带进度条与三档配色（<75% 正常、≥75% 警告、≥90% 危险）；该设备没有对应采集项或数据超过 10 分钟未更新时分别显示「—」和「陈旧」，鼠标悬停可看数据来源（Zabbix 监控项 key）。
   - **带外监控列**：通过 **IPMI / BMC 带外接口**采集的设备（如超融合服务器）看不到操作系统，**拿不到** CPU/内存/硬盘使用率与进程数。这一列专门展示它们**真正拿得到**的硬件传感器：CPU 核心温度、CPU 功耗、机箱进出风温度、磁盘最高温度、电源 / 内存条 / 磁盘在位状态。
@@ -41,14 +43,18 @@
     - **参数来源标注**：部分设备的 CPU / 内存是走 **SSH / Telnet 命令行**采集的（设备侧不提供对应 SNMP MIB），此时概要里单列一行「参数来源」标明通道，资源占用率区也给出说明，避免把「采集方式 SNMP」误解成 CPU/内存来自 SNMP。只有命令行采集的设备才显示，**其它设备展示不变**。
     - **资源占用率**：CPU / 内存 / 硬盘使用率（带进度条与三档配色）、进程数，悬停可看数据来源的监控项 key；带外设备会注明「看不到操作系统」。
     - **温度 / 功率 / 电压 / 风扇**：SNMP 传感器（`sensor.temp.value` / `system.temp`）与带外 IPMI 传感器（`ipmi.value`）的实测值，按类型分组、带更新时间。
-    - **网络接口**：逐口列出**状态（正常 / 断开）**、**入向 / 出向吞吐率**（自动换算 Kbps / Mbps / Gbps）、**链路速率**、**带宽利用率**、错包与丢包数、接口类型与双工模式；支持按「全部 / 正常 / 断开 / 有错包」筛选，接口多时可「显示全部」。
+    - **网络接口**：逐口列出**状态（正常 / 断开）**、**入向 / 出向吞吐率**（自动换算 Kbps / Mbps / Gbps，带**带宽占比条**）、**链路速率**、**双工模式**（设备未上报时标「未知」）、错包与丢包数、接口类型与**备注**（取自设备 `ifAlias`）；支持按「全部 / 正常 / 断开 / 有错包」筛选、按名称或备注**实时搜索**，接口多时可「显示全部」；点某行「曲线」展开该接口近 **1 小时 / 6 小时 / 24 小时 / 7 天 / 30 天**的入向 / 出向流量曲线（渐变面积图）。
     - **存储分区**：各分区使用率、已用 / 总量 / 可用空间。
     - **当前告警**：该设备当前未恢复的问题（等级、内容、发生时间、是否已确认）。
     弹窗右上角可「刷新」重新拉取（`force=1` 跳缓存）。没有对应采集项时给出明确说明而不是空白。
-- **分组**：作为「设备」页的子功能——顶部提供**分组筛选芯片**（「全部设备」+ 各分组及设备数），点击分组即筛选显示该分组下的设备；分组的新建 / 重命名 / 删除在「管理分组」弹窗中完成。仅显示**有设备的分组**（空分组自动隐藏）。系统内置组（如 `Zabbix servers`、`Discovered hosts`）标记为只读。
+    - **CLI 终端登录**：详情右上角「CLI 登录」打开交互式终端（SSH / Telnet 可选），直接在页面登录设备执行命令。黑窗口**点击即可输入**，支持 **Tab 补全**（协议命令 + 历史命令）、**↑↓ 历史**、**Ctrl+C 中断**、选中复制 / Ctrl+V 粘贴（多行逐条发送）、按协议区分的**常用命令按钮**（如 `display cpu` / `show cpu-utilization`）、`--More--` 分页时自动暂停输出、按**空格**继续；关闭窗口即断开，会话空闲 30 分钟自动断开，最多 10 个并发会话。地址 / 端口 / 用户名默认取 Zabbix 主机宏，**口令框留空即用宏凭据**，也可临时手填；**填写的口令不保存**（每次打开清空，只存在当次会话内存里，见「说明与限制」）。
+- **分组**：作为「设备」页的子功能——顶部提供**分组筛选芯片**（「全部设备」+ 各分组及设备数），点击分组即筛选显示该分组下的设备；分组的新建 / 重命名 / 删除在「管理分组」弹窗中完成。仅显示**有设备的分组**（空分组自动隐藏）。系统内置组（如 `Zabbix servers`、`Discovered hosts`）标记为只读。**分组芯片可按住拖动调整先后顺序**（「全部设备」固定最前，不参与排序），顺序保存在浏览器本地，拖动中标签始终跟随鼠标。
+- **弹窗交互**：所有弹窗内滚动滚轮不会带动背后页面（滚到弹窗内容底部继续滚、按 `PageDown` 等都不会把背景页面滚走），关闭弹窗后页面恢复滚动。
 - **告警**：按级别（含「严重及以上」）、主机、关键字、时间范围、确认状态组合筛选；支持单条或批量修改告警等级、一键确认。**可按级别 / 时间 / 主机 / 名称 / 确认状态排序，并切换升序降序**。告警级别图标（彩色徽章 + 符号）醒目放大；每条告警在标题后**同一水平线内联显示时间轴**（发生 → 确认 → 消除/持续中，时间精确到 `年/月/日 时:分:秒`），总览「最近告警」模块同样显示。告警名称自动翻译成中文，鼠标悬停可查看 Zabbix 原文。
 - **告警导出**：告警页两个入口 ——「导出告警」按**当前筛选与排序**直接导出（勾选了告警则只导所选）；「筛选导出」打开面板，可按**主机（多选）、告警等级（多选）、发生时间（预设或自定义起止）、确认状态、问题状态（持续中/已恢复）、关键字**自由组合，并可选择「当前告警」或「历史告警（含已恢复）」两种数据范围，导出前可「预览条数」查看分布。列为：告警主机、地址、连接方式、告警内容、告警等级、告警原文、发生时间、确认状态、确认人、确认时间、恢复时间、问题状态、设备状态、设备类型、所属分组、端口、事件ID。地址与连接方式靠 `hostId` 关联主机列表取得，带 UTF-8 BOM，Excel 直接打开不乱码。
 - **添加 / 编辑设备**：在界面填写名称、IP、采集方式（SNMP v1/v2c/v3 或 Zabbix Agent）、主机组与模板（**支持多选**），直接调用 Zabbix API 创建主机。设备列表每行「编辑」可变更显示名称、IP / 端口、主机组、关联模板、设备类型与备注；主机名作为唯一标识不可修改。**编辑弹窗会对走命令行采集的设备标注参数来源（SSH / Telnet），说明「采集方式 SNMP」只是接口通道、CPU/内存另走命令行通道**，避免误改。
+  - **SNMP 优先探测**：新增设备弹窗可点「检测 SNMP 采集」，用平台所在机的 `snmpget` 实测 sysName / sysDescr / 接口数 / 运行时间；不通时给出原因与**「改用 CLI 登录采集」**按钮。
+  - **CLI 登录采集**：勾选（或探测失败后一键切换）「CLI 登录采集」，填协议（SSH / Telnet）、端口、用户名、口令，创建设备时会把 `{$CLI.HOST}` `{$CLI.PORT}` `{$CLI.USER}` `{$CLI.PASS}` `{$CLI.PROTO}` 写入 Zabbix 主机宏并自动关联对应 CLI 采集模板，之后在设备详情「CLI 登录」可直接用宏凭据测试连接。
 - **地址显示（对外实际地址）**：Zabbix 装在容器里时，会出现两类「内部值」—— Zabbix Web 的 API 地址是容器名（外部拿不到）、Zabbix 自监控主机的 Agent 接口是 `127.0.0.1`（Agent 与 Server 共享网络命名空间，外部连不上）。平台**不改 Zabbix 的真实配置**（改了自监控会断），只做展示层映射：
   - 设备列表与详情里，回环地址显示成**平台实际地址**（如 `171.12.200.244`），**鼠标悬停或详情副标题**仍可看到 Zabbix 里的真实接口值（如 `127.0.0.1:10050`）；
   - 编辑弹窗回填与**设备 CSV 导出**始终用真实值 —— 导出是要再导入回 Zabbix 的，写成对外地址会写坏配置；
@@ -75,8 +81,6 @@
 > 3. 浏览器打开 → 设置页填 **Zabbix 服务器地址 + 账号 + 密码** → 保存
 >
 > 地址探测失败**不会阻断保存**，网络一时不通可以先存着。
-
-### 方式一：一体化部署（推荐，含 Zabbix 核心组件）
 
 ### 方式一：一体化部署（推荐，含 Zabbix 核心组件）
 
@@ -126,6 +130,19 @@ node server.js
 
 环境变量优先级高于 `config/local.json`。Token 只保存在本机 `config/local.json`，该文件已加入 `.gitignore`。
 
+## 测试
+
+零依赖、不需要测试框架，直接用 Node 跑：
+
+```bash
+for f in test/*.test.js; do printf '%-42s ' "$f"; node "$f" | tail -1; done
+```
+
+共 27 个测试文件、930+ 断言：Zabbix 归一化、告警翻译与导出、主机指标解析、CLI 模板 / 终端、
+设备详情与接口历史、前端冒烟（Node + 极简 DOM 桩）等，改代码后应全部「失败 0 项」。
+Windows 开发机上 `package-deploy` / `server-params-ui` / `stability-regression` 三个依赖 Linux 环境
+（临时目录、配置卷挂载）的用例会失败，属既有环境限制，在 Linux 上应全绿。
+
 ## 批量管理与模板
 
 ### 设备分组（设备列表的子功能）
@@ -145,6 +162,11 @@ node server.js
 | 搜索 | 按名称过滤当前分组 |
 
 系统内置组（`Zabbix servers`、`Discovered hosts`、`Templates`）以及自动发现创建的组标记为只读。
+
+**调整分组标签顺序**：在设备页顶部按住任意分组芯片左右拖动即可改变先后顺序 ——
+移动超过 5px 才判定为拖动（不会把普通点击误判成排序），松手后顺序写入浏览器本地
+（`localStorage['jiankong-group-order']`），刷新后保持；**「全部设备」固定在最前不参与排序**；
+分组改名 / 删除时排序表会自动同步（改名保持位置、删除摘掉该项）；后端新增的分组追加在末尾。
 
 后端提供 `GET /api/groups`（列表）、`POST /api/groups/create`、`/api/groups/update`、
 `/api/groups/delete`、`/api/groups/members`（把设备加入 / 移出分组）。
@@ -244,6 +266,17 @@ node deploy/cli-template.js --rollback             # 解除模板关联（回退
 ```
 
 模板与宏的唯一事实源是 `lib/cli-template.js`，部署脚本只做编排 + 设备画像。
+
+### 在界面上接入 CLI 采集设备
+
+1. 设备页点「添加设备」，填名称与 IP；SNMP 设备可先点「检测 SNMP 采集」验证连通性。
+2. SNMP 不通（或设备本身无 CPU/内存 MIB）时，点「改用 CLI 登录采集」或直接勾选「CLI 登录采集」，
+   选协议（SSH / Telnet）、端口、用户名、口令。创建时平台会把 `{$CLI.HOST}` `{$CLI.PORT}`
+   `{$CLI.USER}` `{$CLI.PASS}` `{$CLI.PROTO}` 写入主机宏，并自动关联对应 CLI 采集模板。
+3. 设备详情右上角「CLI 登录」打开交互式终端测试连接：**口令框留空即用主机宏凭据**，
+   也可临时手填（不保存）；终端支持命令补全、历史、分页暂停与常用命令按钮（详见「功能」一节）。
+4. 也可以不建采集模板、只把主机宏当「登录凭据仓库」用：任何设备都能打开 CLI 终端，
+   在弹窗里选协议并填写用户名 / 口令即可登录。
 
 ## 设备接入
 
@@ -364,22 +397,34 @@ node tools/export_zabbix.js
 
 ```
 zabbix-monitor/
-├── server.js                 # HTTP 服务与接口路由
+├── server.js                 # HTTP 服务与接口路由（含 WebSocket 终端 upgrade）
 ├── Dockerfile                # 平台镜像（零依赖）
 ├── lib/
-│   ├── zabbix.js             # Zabbix API 客户端、缓存、数据归一化
+│   ├── zabbix.js             # Zabbix API 客户端、缓存、数据归一化、告警中文化
+│   ├── zabbix-endpoint.js    # Zabbix 地址探测与端点解析（软 / 硬失败分离）
+│   ├── zabbix-probe.js       # 凭据校验（登录成功即视为连通）
 │   ├── zabbix-params.js      # 采集间隔 / 采集超时 / 用户宏 的读取与批量修改
 │   ├── server-conf.js        # Zabbix Server 启动参数（配置文件读写 + 待重启标记）
 │   ├── ops.js                # 受控运维通道（重启 Zabbix Server / 读容器环境变量）
 │   ├── host-metrics.js       # 主机资源指标采集与解析（CPU / 内存 / 硬盘 / 进程数）
+│   ├── host-detail.js        # 设备详情聚合（传感器 / 接口 / 分区 / 接口流量历史）
+│   ├── collect-source.js     # 采集来源判定（SNMP 风格 vs 命令行）
+│   ├── cli-template.js       # ★ CLI 采集模板与宏的唯一事实源（SSH / Telnet / 外部脚本）
+│   ├── cli-terminal.js       # 设备详情交互式 CLI 终端（手写 WebSocket + SSH/Telnet 桥接）
+│   ├── snmp-probe.js         # 新增设备时的 SNMP 优先探测（调用 snmpget）
+│   ├── public-url.js         # 对外地址映射（展示层专用）
 │   ├── alerts-export.js      # 告警筛选与 CSV 导出
 │   ├── manage.js             # 主机 / 分组 / 模板的增删改与导入导出
 │   └── demo.js               # 演示数据
-├── public/                   # 前端页面
+├── public/                   # 前端页面（index.html + js/app.js + css/style.css，原生 JS 无构建）
 ├── deploy/
 │   ├── docker-compose.yml    # 一体化编排（数据库 + Server + API + 平台 + 运维代理）
 │   ├── docker-compose.admin.yml  # 临时暴露 Zabbix 原生界面的覆盖文件
 │   ├── deploy.sh             # 一键部署脚本
+│   ├── cli-template.js       # CLI 模板落地编排 + 设备画像（hostid 清单在这）
+│   ├── net-collect-setup.js  # 外部脚本通道（net-collect.sh）安装
+│   ├── environments.json     # 环境矩阵（dev / test / staging / prod 参数事实源）
+│   ├── preflight.js          # 部署前置校验（Node / 端口 / 磁盘 / locale）
 │   ├── import-config.js      # 配置导入任务（按对象依赖分阶段导入）
 │   ├── init-admin.js         # Admin 口令初始化任务（镜像固定口令 zabbix → .env 指定值）
 │   ├── ops-broker.js         # 运维代理：持 docker.sock，只暴露「重启 Zabbix Server」等白名单动作
@@ -388,14 +433,26 @@ zabbix-monitor/
 │   ├── nginx-large-body.conf # 放宽 API 上传体积
 │   ├── .env.example          # 部署参数模板
 │   └── README.md             # 部署与运维说明
-├── test/
-│   ├── zparams-ui.test.js     # 「Zabbix 参数」面板前端冒烟测试（Node + 极简 DOM 桩）
-│   ├── host-metrics.test.js   # 主机资源指标解析的纯函数单元测试
-│   ├── host-metrics-ui.test.js# 设备页资源列与「主机监控」模块的前端冒烟测试
-│   ├── alerts-export.test.js  # 告警导出筛选与 CSV 生成单元测试
-│   ├── alerts-export-ui.test.js
-│   ├── alerts-export-panel.test.js
-│   └── zabbix-normalize.test.js
+├── scripts/
+│   ├── deploy.sh             # 远程部署编排（preflight → 上传 → install.sh）
+│   ├── install.sh            # 目标机安装脚本（releases/ 版本目录、config 保留、systemd 注册）
+│   ├── package.sh            # 打包（版本号 + MANIFEST + sha256，统一转 LF）
+│   ├── healthcheck.sh        # 健康检查
+│   ├── rollback.sh           # 回滚到历史版本
+│   ├── ssh-askpass.sh        # 给 ssh 喂口令的 askpass 回调（终端与部署共用）
+│   └── push-to-github.sh     # 推送仓库到 GitHub
+├── test/                     # 27 个测试文件（node test/*.test.js，零依赖）
+│   ├── cli-template.test.js  # CLI 模板与宏生成
+│   ├── cli-terminal.test.js  # 终端解析（Telnet 协商 / 登录提示 / 宏凭据）
+│   ├── snmp-probe.test.js    # SNMP 探测参数与输出解析
+│   ├── dashboard-layout.test.js # 总览自定义布局 + 侧栏动画断言
+│   ├── scroll-lock-group-sort.test.js # 弹窗滚动锁定 + 分组排序 + 拖拽偏移回归
+│   ├── device-detail-ui.test.js # 设备详情（接口 / 曲线 / 终端入口）前端冒烟
+│   ├── host-detail.test.js / interface-history.test.js # 设备详情聚合与接口历史
+│   ├── zparams-ui.test.js    # 「Zabbix 参数」面板前端冒烟
+│   ├── host-metrics.test.js / host-metrics-ui.test.js
+│   ├── alerts-export*.test.js / alert-translation.test.js
+│   └── …（其余为配置、部署、归一化等）
 ├── tools/
 │   ├── vendor_oids.json      # 国内厂商 OID 映射
 │   ├── domestic_devices.py   # 模板生成与 OID 探测工具
@@ -415,15 +472,18 @@ zabbix-monitor/
 | `GET /api/overview?recent=N` | 总览统计与最近告警；`recent` 指定最近告警条数（默认 5，上限 200） |
 | `GET /api/hosts` | 归一化后的主机列表 |
 | `GET /api/hosts/metrics` | 主机资源指标（CPU / 内存 / 硬盘使用率、进程数）。参数：`hostids`（逗号分隔的数字 ID，省略表示全部）、`force=1` 跳过缓存。返回 `{metrics:{hostid:{cpu,memory,disk,process}}, updatedAt}`，每项含 `value / unit / source / detail / clock / stale`；演示模式返回模拟数据 |
-| `GET /api/hosts/detail?hostid=` | **单台设备的完整详情**（点设备名称时调用）。返回 `{host, metrics, info, sensors, hardware, interfaces, filesystems, alerts, summary, updatedAt}`：概要与设备信息（型号 / 系统 / 序列号 / 运行时间 / 负载）、温度 / 功率 / 电压 / 风扇传感器、**网络接口列表**（状态、进出吞吐率 bps、链路速率、利用率、错丢包、类型、双工）、存储分区、当前告警。参数：`hostid`（必填）、`force=1` 跳过缓存；演示模式返回模拟数据 |
+| `GET /api/hosts/detail?hostid=` | **单台设备的完整详情**（点设备名称时调用）。返回 `{host, metrics, info, sensors, hardware, interfaces, filesystems, alerts, summary, updatedAt}`：概要与设备信息（型号 / 系统 / 序列号 / 运行时间 / 负载）、温度 / 功率 / 电压 / 风扇传感器、**网络接口列表**（状态、进出吞吐率 bps、链路速率、利用率、错丢包、类型、双工、备注 ifAlias）、存储分区、当前告警。参数：`hostid`（必填）、`force=1` 跳过缓存；演示模式返回模拟数据 |
+| `GET /api/hosts/interface-history?hostid=&name=&range=` | 单个网络接口的入向 / 出向流量历史，供详情页画曲线。`range` 取 `1h` / `6h` / `24h` / `7d` / `30d`（默认 `24h`） |
+| `GET /api/hosts/terminal-info?hostid=` | CLI 终端连接前的元信息：协议 / 地址 / 端口 / 用户名 / 是否已有宏凭据（`ready`）/ 允许登录的地址白名单；**绝不返回口令** |
+| `WS /api/hosts/terminal` | CLI 终端 WebSocket（同源校验）。首帧 `{"type":"open","hostid":"..."}` 建连，之后 `{"type":"input","data":"..."}` / `{"type":"close"}`；服务端回 `info` / `status` / `output` 帧 |
 | `GET /api/alerts` | 活跃问题列表 |
 | `GET /api/config` | 当前连接配置（Token 脱敏） |
 | `POST /api/config` | 保存连接配置 |
 | `GET /api/meta` | 获取主机组与模板列表，供添加设备表单使用 |
 | `GET /api/items?hostid=` | 获取指定主机启用的监控项及最新值，供自定义监控项模块使用 |
-| `POST /api/hosts/create` | 在 Zabbix 中创建主机 |
+| `POST /api/hosts/create` | 在 Zabbix 中创建主机（带 `macros` 时一并写入主机宏，CLI 登录采集即走这里） |
+| `POST /api/hosts/snmp-probe` | 新增设备时探测 SNMP 是否可用：在平台所在机调用 `snmpget` 读 sysName / sysDescr / sysUpTime / ifNumber，返回 `{ok, sysName, sysDescr, uptime, interfaces, error?, hint?}`。支持 v1 / v2c / v3 参数 |
 | `POST /api/hosts/update` | 编辑主机 `{hostid, name, ip, mode, port, type, groupIds[], templateIds[], description}`（`templateIds` 需显式传入才会替换关联） |
-| `POST /api/cache/clear` | 清除服务端数据缓存 |
 | `POST /api/hosts/delete` | 批量删除主机（`{hostids:[]}`），返回删除结果与主机名清单 |
 | `GET /api/hosts/export` | 导出设备 CSV（可带 `type` / `group` / `status` 筛选） |
 | `GET /api/hosts/import-template` | 下载设备导入 CSV 模板（含示例行） |
@@ -441,7 +501,6 @@ zabbix-monitor/
 | `POST /api/alerts/severity` | 修改告警等级（支持批量） |
 | `GET /api/alerts/export` | 导出告警 CSV。参数：`scope`（`current` 当前未恢复告警，与告警页一致 / `history` 历史告警含已恢复）、`severity`（`all`/`4+`/0~5）、`severities`（等级多选，逗号分隔）、`host`、`hostIds`（主机 ID 多选）、`keyword`、`hours`（相对时间窗口）、`from`/`to`（绝对时间区间，毫秒时间戳）、`ack`（`all`/`unack`/`acked`）、`problemState`（`all`/`active`/`recovered`）、`unack=1`、`sortBy`、`sortDir`；传 `eventids`（逗号分隔）时只导这些告警并忽略其它筛选 |
 | `GET /api/alerts/export/preview` | 导出预览：只算条数与分布（等级 / 主机 / 问题状态 / 确认状态），不生成 CSV。参数同上 |
-| `POST /api/cache/clear` | 清除数据缓存 |
 | `GET /api/zabbix-params/collection` | 各分类监控项的采集间隔分布（模板 / 主机） |
 | `POST /api/zabbix-params/collection` | 批量改采集间隔 `{scope, category, delay, groupids?, hostids?}`；带 `preview:true` 只统计影响范围不写入 |
 | `GET /api/zabbix-params/timeouts` | 各分类监控项的超时分布 |
@@ -455,6 +514,9 @@ zabbix-monitor/
 ## 说明与限制
 
 - 平台不存储监控历史，数据实时来自 Zabbix API，默认缓存 30 秒。
+- **CLI 终端与口令**：终端弹窗里填的用户名 / 口令**不落盘、不写浏览器存储**，每次打开弹窗口令框清空；口令只随当次 WebSocket 连接存在服务端会话内存里，会话结束即丢。要持久保存登录凭据，只能通过 Zabbix 主机宏 `{$CLI.USER}` / `{$CLI.PASS}`（新建 CLI 设备时自动写入，`type: 0` 普通文本宏，在 Zabbix 里可见）。SSH 口令经 `SSH_ASKPASS` 环境变量交给 `ssh`（不写临时文件、不出现在命令行参数）；Telnet 为明文协议，仅建议在内网使用。
+- **CLI 终端限制**：单实例最多 10 个并发会话，空闲 30 分钟自动断开；SSH 不校验主机密钥（`StrictHostKeyChecking=no`）并默认追加老设备兼容算法（`+` 追加，不覆盖现代强算法）；登录目标地址限定为该设备接口 IP 或 `{$CLI.HOST}`，防止借终端做任意主机 SSRF。
+- **SNMP 探测依赖**：`/api/hosts/snmp-probe` 在**平台所在机**调用 `snmpget`（net-snmp 5.9+，用 `HOST:PORT` 形态）；没装 net-snmp 时探测会失败但不影响创建设备，可改用 CLI 登录采集。
 - Zabbix 6.4 及以上通过 `Authorization: Bearer` 传递 Token，6.0~6.2 自动回退到 `auth` 字段；已适配 Zabbix 8.0。
 - 若部署环境中反向代理会丢弃 `Authorization` 头（表现为 Token 一直返回 `Not authorized`），可在 `config/local.json` 中设置 `"authMode": "cookie"`，平台改用 Zabbix 前端登录会话 Cookie 调用 API，此时需填写可用的用户名和密码。默认 `auto` 会先尝试 Token，失败后自动回退到会话认证。
 - Zabbix 8.0 的 `problem.get` 不再支持 `selectHosts`，平台通过 `trigger.get` 按 `objectid` 反查主机名称。
