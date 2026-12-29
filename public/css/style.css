@@ -217,6 +217,14 @@ body.resizing, body.resizing * { cursor: ns-resize !important; user-select: none
 .chip { border: 1px solid var(--border); background: var(--surface); border-radius: 7px; padding: 6px 13px; font-size: 12px; color: var(--text-sub); }
 .chip:hover { background: #f8fafc; }
 .chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+/* 分组标签可拖拽排序：给一个可抓取的暗示，固定的「全部设备」不参与 */
+#groupFilterChips .chip:not(.chip-fixed) { cursor: grab; touch-action: none; }
+#groupFilterChips .chip:not(.chip-fixed):active { cursor: grabbing; }
+.chip-dragging {
+  position: relative; opacity: .92; cursor: grabbing !important;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, .18); border-color: var(--primary);
+}
+body.chip-sorting, body.chip-sorting * { cursor: grabbing !important; user-select: none !important; }
 .toolbar-right { display: flex; align-items: center; gap: 10px; }
 .search { display: flex; align-items: center; gap: 7px; border: 1px solid var(--border); background: var(--surface); border-radius: 7px; padding: 6px 10px; color: var(--text-light); }
 .search svg { width: 15px; height: 15px; }
@@ -384,8 +392,15 @@ body.resizing, body.resizing * { cursor: ns-resize !important; user-select: none
 .mini-btn:hover { border-color: var(--primary); color: var(--primary); }
 .mini-btn.done { color: var(--ok); border-color: #bbf7d0; background: var(--ok-soft); }
 
-.modal-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, .38); display: grid; place-items: center; padding: 20px; z-index: 50; }
-.modal { background: var(--surface); border-radius: 12px; width: min(760px, 100%); max-height: 90vh; overflow: auto; box-shadow: 0 20px 60px rgba(15, 23, 42, .18); }
+.modal-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, .38); display: grid; place-items: center; padding: 20px; z-index: 50; overscroll-behavior: contain; }
+/* 弹窗打开时锁定背景滚动 —— 防止在弹窗里滚到底后继续滚动，被遮罩的页面跟着滑动。
+   注意：不能用 overflow:hidden 锁 body —— 那会让页面滚动位置瞬间归零（跳回顶部），
+   关掉弹窗还要再滚回去。这里用 overscroll-behavior 截断滚动链 + JS 拦截
+   wheel/touchmove/键盘，布局与滚动位置完全不受影响。 */
+body.modal-open { overscroll-behavior: none; }
+/* 弹窗内的所有滚动容器都截断滚动链：滚到边界后不再把事件传给祖先 */
+.modal-overlay, .modal-overlay * { overscroll-behavior: contain; }
+.modal { background: var(--surface); border-radius: 12px; width: min(760px, 100%); max-height: 90vh; overflow: auto; box-shadow: 0 20px 60px rgba(15, 23, 40, .18); overscroll-behavior: contain; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 22px; border-bottom: 1px solid var(--border); }
 .modal-head h2 { margin: 0; font-size: 16px; }
 .modal-close { border: 0; background: transparent; font-size: 24px; line-height: 1; color: var(--text-light); }

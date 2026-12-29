@@ -18,6 +18,10 @@ const state = {
   groups: [],
   groupFilter: 'all',
   groupSearch: '',
+  // 设备分组：分组标签的自定义顺序（分组名数组），持久化在 localStorage
+  groupOrder: [],
+  // 拖拽排序刚结束时抑制一次 click，避免误触发筛选
+  suppressChipClick: false,
   editingGroupId: null,
   severityFilter: 'all',
   unackOnly: false,
@@ -165,6 +169,103 @@ const SEVERITY_OPTIONS = [
 ];
 
 const $ = (id) => document.getElementById(id);
+
+/* ---------- 弹窗滚动锁定 ---------- */
+
+/**
+ * 判断元素所在链上是否有容器还能沿 deltaY 方向滚动。
+ *
+ * 用于滚轮事件拦截：弹窗内容已经滚到底时，事件本会沿滚动链冒泡到 body，
+ * 让被遮罩的页面跟着滑动。这里先确认「还有没有地方能滚」，
+ * 没有就吃掉事件。
+ */
+function canScrollInDirection(el, deltaY) {
+  let node = el;
+  while (node && node !== document.body && node.nodeType === 1) {
+    if (node.scrollHeight > node.clientHeight + 1) {
+      const style = getComputedStyle(node);
+      const overflowY = style.overflowY;
+      if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') {
+        const max = node.scrollHeight - node.clientHeight;
+        if (deltaY < 0 && node.scrollTop > 0) return true;
+        if (deltaY > 0 && node.scrollTop < max - 0.5) return true;
+      }
+    }
+    node = node.parentElement;
+  }
+  return false;
+}
+
+/** 当前是否有可见的遮罩弹窗 */
+function hasOpenModal() {
+  return [...document.querySelectorAll('.modal-overlay')].some((el) => !el.hidden);
+}
+
+/**
+ * 锁定背景页面滚动。
+ *
+ * 不使用 body { overflow: hidden } —— 那会让页面的滚动位置瞬间归零（跳回顶部），
+ * 关掉弹窗还要再滚回去。这里改为事件拦截：
+ * 滚轮 / 触摸 / 键盘在弹窗内已经滚到底时，把事件吃掉，不让它冒泡到页面。
+ */
+function initModalScrollLock() {
+  // 给 body 加一个标记类，便于样式里做额外的兜底
+  const overlays = document.querySelectorAll('.modal-overlay');
+  if (overlays.length) {
+    const observer = new MutationObserver(() => {
+      document.body.classList.toggle('modal-open', hasOpenModal());
+    });
+    overlays.forEach((el) => observer.observe(el, { attributes: true, attributeFilter: ['hidden'] }));
+    document.body.classList.toggle('modal-open', hasOpenModal());
+  }
+
+  // 滚轮：在捕获阶段拦，弹窗内滚到底后不再传给页面
+  window.addEventListener('wheel', (event) => {
+    if (!hasOpenModal()) return;
+    if (canScrollInDirection(event.target, event.deltaY)) return;
+    event.preventDefault();
+  }, { passive: false, capture: true });
+
+  // 触摸滑动：同理，用两次 touchmove 之间的位移算方向
+  let lastTouchY = null;
+  window.addEventListener('touchstart', (event) => {
+    const touch = event.touches && event.touches[0];
+    lastTouchY = touch ? touch.clientY : null;
+  }, { passive: true, capture: true });
+  window.addEventListener('touchmove', (event) => {
+    if (!hasOpenModal()) return;
+    const touch = event.touches && event.touches[0];
+    if (!touch) return;
+    const deltaY = lastTouchY == null ? 0 : lastTouchY - touch.clientY;
+    lastTouchY = touch.clientY;
+    if (canScrollInDirection(event.target, deltaY)) return;
+    event.preventDefault();
+  }, { passive: false, capture: true });
+  window.addEventListener('touchend', () => { lastTouchY = null; }, { passive: true, capture: true });
+
+  // 键盘：空格 / PageDown / PageUp / Home / End 会滚动页面，弹窗打开时拦掉
+  window.addEventListener('keydown', (event) => {
+    if (!hasOpenModal()) return;
+    if (event.defaultPrevented) return;
+    if (![' ', 'PageDown', 'PageUp', 'Home', 'End'].includes(event.key)) return;
+    // 焦点在弹窗内时交给弹窗自己处理；但输入框里的空格要能正常输入
+    const inModal = event.target && event.target.closest && event.target.closest('.modal-overlay');
+    if (inModal) {
+      const tag = (event.target && event.target.tagName) || '';
+      const editable = event.target && (event.target.isContentEditable
+        || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag));
+      if (editable) return;
+      // 弹窗内若没有可滚动区域，键盘滚动也不该传给背后的页面
+      if (!canScrollInDirection(event.target, event.key === 'PageUp' || event.key === ' ' ? -1 : 1)) {
+        event.preventDefault();
+      }
+      return;
+    }
+    // 焦点落在弹窗外的控件上（如背后的按钮）时也要拦，
+    // 否则 PageDown 之类的键会把被遮罩的页面滚走
+    event.preventDefault();
+  }, { capture: true });
+}
 
 function esc(value) {
   return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
@@ -4116,16 +4217,49 @@ function submitExportAlerts() {
 }
 
 /* ---------- 设备分组（设备列表的子功能） ---------- */
+
+/** 读取本地保存的分组标签顺序（分组名数组） */
+function loadGroupOrder() {
+  try {
+    const raw = localStorage.getItem('jiankong-group-order');
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.map(String).filter(Boolean) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+/** 保存分组标签顺序 */
+function saveGroupOrder(order) {
+  state.groupOrder = (order || []).map(String).filter(Boolean);
+  try { localStorage.setItem('jiankong-group-order', JSON.stringify(state.groupOrder)); } catch (_) {}
+}
+
+/**
+ * 按自定义顺序排列分组。
+ * 已记录顺序的按顺序排在前，未记录的新分组按原有顺序追加到末尾。
+ */
+function sortGroupsByOrder(groups) {
+  const order = state.groupOrder || [];
+  const index = new Map(order.map((name, i) => [name, i]));
+  return groups.slice().sort((a, b) => {
+    const ia = index.has(a.name) ? index.get(a.name) : Number.MAX_SAFE_INTEGER;
+    const ib = index.has(b.name) ? index.get(b.name) : Number.MAX_SAFE_INTEGER;
+    return ia - ib;
+  });
+}
+
 /** 渲染设备列表顶部的分组筛选芯片：全部设备 + 有设备的分组 */
 function renderGroupFilterChips() {
-  const groups = state.groups.filter((item) => item.hostCount > 0);
+  const groups = sortGroupsByOrder(state.groups.filter((item) => item.hostCount > 0));
   if (state.groupFilter !== 'all' && !groups.some((g) => g.name === state.groupFilter)) {
     state.groupFilter = 'all';
   }
   $('groupFilterChips').innerHTML =
-    `<button class="chip ${state.groupFilter === 'all' ? 'active' : ''}" data-group="all">全部设备</button>` +
+    `<button class="chip chip-fixed active" data-group="all" title="显示全部设备">全部设备</button>` +
     groups.map((item) => `
-      <button class="chip ${state.groupFilter === item.name ? 'active' : ''}" data-group="${esc(item.name)}" title="只看「${esc(item.name)}」下的 ${item.hostCount} 台设备">${esc(item.name)}<span class="chip-count">${item.hostCount}</span></button>`).join('');
+      <button class="chip ${state.groupFilter === item.name ? 'active' : ''}" data-group="${esc(item.name)}"
+        title="只看「${esc(item.name)}」下的 ${item.hostCount} 台设备 · 按住拖动可调整标签先后顺序">${esc(item.name)}<span class="chip-count">${item.hostCount}</span></button>`).join('');
 }
 
 function setGroupFilter(name) {
@@ -4204,10 +4338,18 @@ async function submitGroup() {
   const button = $('submitGroup');
   button.disabled = true;
   button.textContent = '保存中…';
+  // 重命名前的旧名称，用于同步自定义排序表
+  const oldName = state.editingGroupId
+    ? ((state.groups.find((g) => g.id === state.editingGroupId) || {}).name || '')
+    : '';
   try {
     if (state.editingGroupId) {
       await postJson('/api/groups/update', { id: state.editingGroupId, name });
       toast(`分组已重命名为「${name}」`);
+      // 分组改名后把排序表里的旧名替换成新名，保持已调整的先后位置
+      if (oldName && oldName !== name && state.groupOrder.includes(oldName)) {
+        saveGroupOrder(state.groupOrder.map((n) => (n === oldName ? name : n)));
+      }
     } else {
       await postJson('/api/groups/create', { name });
       toast(`分组「${name}」已创建`);
@@ -4242,6 +4384,12 @@ async function deleteGroups(ids) {
   try {
     const result = await postJson('/api/groups/delete', { groupids: list });
     toast(`已删除 ${result.groupids.length} 个分组`);
+    // 从自定义排序表里移除已删除的分组，避免留下无效记录
+    if (state.groupOrder.length) {
+      const removed = new Set(names);
+      const next = state.groupOrder.filter((n) => !removed.has(n));
+      if (next.length !== state.groupOrder.length) saveGroupOrder(next);
+    }
     await loadGroups();
   } catch (err) {
     toast(err.message, true);
@@ -5096,10 +5244,82 @@ function bindEvents() {
   });
 
   // ---- 设备分组（设备列表的子功能） ----
-  $('groupFilterChips').addEventListener('click', (event) => {
+  const chipsBox = $('groupFilterChips');
+  chipsBox.addEventListener('click', (event) => {
+    // 刚刚完成一次拖拽排序时，抑制随之而来的 click，避免误触发筛选
+    if (state.suppressChipClick) { state.suppressChipClick = false; return; }
     const chip = event.target.closest('.chip');
     if (chip) setGroupFilter(chip.dataset.group);
   });
+
+  /* ---- 分组标签拖拽排序 ----
+   * 用 Pointer Events 实现：按住标签拖动，其余标签实时让位，松手落位。
+   * 「全部设备」是固定筛选项，不参与排序，始终留在最前。
+   */
+  let chipDrag = null;
+  chipsBox.addEventListener('pointerdown', (event) => {
+    const chip = event.target.closest('.chip');
+    if (!chip || chip.classList.contains('chip-fixed')) return;
+    if (event.button !== 0) return;
+    chipDrag = {
+      chip,
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false,
+      placeholderIndex: Array.prototype.indexOf.call(chipsBox.children, chip)
+    };
+  });
+  window.addEventListener('pointermove', (event) => {
+    if (!chipDrag) return;
+    const dx = event.clientX - chipDrag.startX;
+    const dy = event.clientY - chipDrag.startY;
+    if (!chipDrag.moved) {
+      // 移动 5px 才算拖动，避免普通点击被误判成排序
+      if (Math.abs(dx) + Math.abs(dy) < 5) return;
+      chipDrag.moved = true;
+      chipDrag.chip.classList.add('chip-dragging');
+      document.body.classList.add('chip-sorting');
+    }
+    const chip = chipDrag.chip;
+    chip.style.transform = `translate(${dx}px, ${dy}px)`;
+    chip.style.zIndex = '30';
+    // 命中检测：光标落在哪个标签上，就插到它前面
+    const chips = Array.prototype.slice.call(chipsBox.querySelectorAll('.chip:not(.chip-dragging)'));
+    let target = null;
+    let before = true;
+    for (const el of chips) {
+      const r = el.getBoundingClientRect();
+      if (event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom) {
+        target = el;
+        before = event.clientX < r.left + r.width / 2;
+        break;
+      }
+    }
+    if (target) {
+      if (before) chipsBox.insertBefore(chip, target);
+      else chipsBox.insertBefore(chip, target.nextSibling);
+    }
+  });
+  window.addEventListener('pointerup', () => {
+    if (!chipDrag) return;
+    const { chip, moved } = chipDrag;
+    chipDrag = null;
+    chip.classList.remove('chip-dragging');
+    chip.style.transform = '';
+    chip.style.zIndex = '';
+    document.body.classList.remove('chip-sorting');
+    if (!moved) return;
+    // 读取当前 DOM 顺序写回状态并持久化（跳过固定的「全部设备」）
+    const order = Array.prototype.slice
+      .call(chipsBox.querySelectorAll('.chip'))
+      .filter((el) => !el.classList.contains('chip-fixed'))
+      .map((el) => el.dataset.group)
+      .filter(Boolean);
+    saveGroupOrder(order);
+    state.suppressChipClick = true;
+    toast('分组标签顺序已调整');
+  });
+
   $('manageGroupsBtn').addEventListener('click', openGroupManageModal);
   $('closeGroupManageModal').addEventListener('click', closeGroupManageModal);
   $('groupManageModal').addEventListener('click', (event) => {
@@ -5382,11 +5602,13 @@ function bindEvents() {
 
 (async function init() {
   state.modules = loadLayout();
+  state.groupOrder = loadGroupOrder();
   let savedTheme = 'blue';
   try { savedTheme = localStorage.getItem('jiankong-theme') || 'blue'; } catch (_) {}
   applyTheme(savedTheme);
   renderThemeGrid();
   initSidebar();
+  initModalScrollLock();
   bindEvents();
   syncDeviceMode();
   startClockTicker();
